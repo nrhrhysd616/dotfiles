@@ -84,16 +84,6 @@
             "command": "/Users/nrhrhysd616/.config/iterm2/cc-status"
           }
         ]
-      },
-      {
-        "matcher": "Bash",
-        "hooks": [
-          {
-            "type": "command",
-            "if": "Bash(git *)",
-            "command": "~/.claude/hooks/git-push-guard.zsh"
-          }
-        ]
       }
     ],
     "SessionEnd": [
@@ -112,6 +102,16 @@
           {
             "type": "command",
             "command": "/Users/nrhrhysd616/.config/iterm2/cc-status"
+          }
+        ]
+      },
+      {
+        "matcher": "startup|resume",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "~/.claude/hooks/github-protection-check.zsh",
+            "timeout": 15
           }
         ]
       }
