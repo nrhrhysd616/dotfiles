@@ -1106,7 +1106,7 @@
   // 同時に開けるエディタ数の上限（既定値）limit.enabledが有効な時のみ作用
   "workbench.editor.limit.value": 10,
   // Agentsウィンドウで Markdown を既定エディタにする（既定値）
-  "workbench.editor.markdownDefaultEditorInAgentsWindow": true,
+  "workbench.editor.markdownDefaultEditorInAgentsWindow": "on",
   // マウスの第4・第5ボタンで「戻る／進む」を実行（既定値）
   "workbench.editor.mouseBackForwardToNavigate": true,
   // 「戻る／進む」の履歴ナビゲーションの範囲（既定値）

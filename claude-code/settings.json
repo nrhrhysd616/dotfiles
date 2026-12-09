@@ -5,6 +5,8 @@
       "Bash(git add *)",
       "Bash(git commit *)",
       "Bash(git diff *)",
+      "Bash(git push *)",
+      "Bash(gh pr create *)",
       "Bash(npm view *)",
       "Bash(npx eslint *)",
       "Bash(npx jest *)",
@@ -36,8 +38,6 @@
       "Read(./secrets/**)"
     ],
     "ask": [
-      "Bash(gh pr create *)",
-      "Bash(git push *)",
       "Bash(git reset *)",
       "Bash(git rebase *)",
       "Bash(brew install *)",
@@ -82,6 +82,16 @@
           {
             "type": "command",
             "command": "/Users/nrhrhysd616/.config/iterm2/cc-status"
+          }
+        ]
+      },
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "if": "Bash(git *)",
+            "command": "~/.claude/hooks/git-push-guard.zsh"
           }
         ]
       }

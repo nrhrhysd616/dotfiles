@@ -7,6 +7,7 @@ Claude Code 固有のユーザー設定を置く。Codex と共有するルー�
 | `settings.json` | `~/.claude/settings.json`（シンボリックリンク） | ユーザースコープの設定。全プロジェクトに効く |
 | `CLAUDE.md` | `~/.claude/CLAUDE.md`（シンボリックリンク） | ナレッジ索引を `@import` するエントリポイント |
 | `statusline.sh` | `~/.claude/statusline.sh`（シンボリックリンク） | ステータスライン。RunCat Neo 向けに `runcat-metrics.json` も書き出す（git 管理外） |
+| `hooks/git-push-guard.zsh` | `~/.claude/hooks/git-push-guard.zsh`（シンボリックリンク） | main / release への `git push` に確認を出す PreToolUse フック（下の「git push の保護」） |
 
 リンクは `init-mac.zsh` が張る。以下は `settings.json` の解説（JSON にはコメントを書けないため、ここに書く）。
 各キーの仕様は公式の [settings reference](https://code.claude.com/docs/en/settings-reference) を参照。
@@ -17,7 +18,7 @@ Claude Code 固有のユーザー設定を置く。Codex と共有するルー�
 | --- | --- | --- |
 | `$schema` | schemastore | エディタで補完と検証を効かせる |
 | `permissions` | 下の節 | 何を無確認で通し、何を止めるか |
-| `hooks` | iTerm2 の `cc-status` | 下の節 |
+| `hooks` | iTerm2 の `cc-status`、`git-push-guard.zsh` | 下の節 |
 | `statusLine` | `~/.claude/statusline.sh` | コンテキスト使用率・コストなどを表示する |
 | `language` | `"japanese"` | 応答を日本語にする |
 | `effortLevel` | `"xhigh"` | 既定の推論の深さ。モデルごとに `/effort` で保存した値があればそちらが優先される |
@@ -42,8 +43,11 @@ auto mode でも deny は必ず拒否され、ask は必ず確認が出る（分
 | 種類 | 何を書くか | このリポジトリでの例 |
 | --- | --- | --- |
 | `deny` | どのモードでも絶対にさせない操作 | `.env` 系・秘密鍵の読み取り、`sudo rm`、`git push --force` |
-| `ask` | 外部に出る、または履歴を書き換える操作。毎回人が確認する | `git push`、`gh pr create`、`git reset`、`git rebase`、`brew install` |
-| `allow` | 分類器も確認もいらない定型の操作 | `git add/commit/diff`、テスト・lint・型検査、scratchpad 配下の `rm` |
+| `ask` | 履歴を書き換える、または環境を変える操作。毎回人が確認する | `git reset`、`git rebase`、`brew install` |
+| `allow` | 分類器も確認もいらない定型の操作 | `git add/commit/diff/push`、`gh pr create`、テスト・lint・型検査、scratchpad 配下の `rm` |
+
+`git push` と `gh pr create` は以前 `ask` に入れていたが、作業ブランチへの push と PR 作成で毎回止まるため
+`allow` へ移した。main / release への push だけは、下の「git push の保護」のフックで確認を出す。
 
 書き方の注意（詳細はナレッジ `agents/knowledge/claude-code-permissions.md`）:
 
@@ -53,6 +57,25 @@ auto mode でも deny は必ず拒否され、ask は必ず確認が出る（分
 - `ask` に入れたものは `allow` で打ち消せない。他のリポジトリで許可したい操作は、ここの `ask` に入れない
   （以前 `git commit` を `ask` に入れていて、他のリポジトリの `allow` が効かなかった）
 - `.env` の deny は `Read(*.env.*)` のようにまとめず、1つずつ書く。まとめると `.env.example` まで読めなくなる
+
+## git push の保護（`git-push-guard.zsh`）
+
+`git push` は `allow` にしているが、送り先が `main`・`release`・`release/*` のときだけ
+PreToolUse フックが `"ask"` を返して確認を出す。
+
+- **権限ルールではなくフックにしている理由:** 権限ルールはコマンド文字列にしかマッチしない。
+  `Bash(git push * main)` を `ask` に書いても、main 上での引数なしの `git push` や
+  `git push origin HEAD` は送り先が文字列に現れず素通りする。フックは upstream（`@{push}`）や
+  現在のブランチを git に問い合わせて、実際の送り先で判定する
+- フックの判定は権限ルールより先に評価され、`"ask"` は `allow` に一致していても確認を出す。
+  auto mode でも分類器ではなく人に回る（公式の hooks リファレンス）
+- `if: "Bash(git *)"` で git を含むコマンドのときだけ起動する。`git -C <dir> push` も拾うため
+  `Bash(git push *)` にはしていない
+- 判定するもの: refspec の送り先（`HEAD:main`、`+x:refs/heads/release/1.0`、削除の `:release`）、
+  refspec 省略時の upstream と現在のブランチ、`--all` / `--mirror` / `--branches`
+- **判定できないもの:** `cd other && git push` の `cd` 先（フックが受け取る `cwd` で判定する）、
+  変数やコマンド置換で組み立てた送り先。いずれも確認は出ず、`allow` どおり通る
+- 判定できない状況（git リポジトリ外など）では何も出力せず、通常の権限フローに任せる
 
 ## hooks（iTerm2 連携）
 
