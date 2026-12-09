@@ -44,6 +44,9 @@ is_protected() {
 # zsh は ${gitdir:+-C "$gitdir"} を単語分割せず '-C <dir>' の1語にするため、-C とパスを別々に展開する
 git_in() { git ${gitdir:+-C} ${gitdir:+"$gitdir"} "$@" 2>/dev/null }
 
+# words は引用符を外した後の語で、チルダは展開されていない。cd・git -C に渡す前に先頭の ~ を展開する
+expand_tilde() { print -r -- "${1/#\~/$HOME}" }
+
 current_branch() { git_in symbolic-ref --quiet --short HEAD }
 
 # refspec を省略した push の送り先。upstream があればそれ、無ければ同名ブランチとみなす
@@ -119,8 +122,7 @@ while (( i <= ${#words} )); do
     (( i++ ))
     [[ ${words[i]} == -- ]] && (( i++ ))
     if (( i <= ${#words} )) && (( ! ${operators[(Ie)${words[i]}]} )); then
-      # 引用符を外した後の語なのでチルダは展開されていない。先頭の ~ だけ自前で展開する
-      dir=${words[i]/#\~/$HOME}
+      dir=$(expand_tilde "${words[i]}")
       [[ -d $dir ]] && cd -- "$dir"
     else
       cd ~
@@ -135,7 +137,7 @@ while (( i <= ${#words} )); do
   # git のグローバルオプションを読み飛ばす
   while (( i <= ${#words} )) && [[ ${words[i]} == -* ]]; do
     case ${words[i]} in
-      -C) gitdir=${words[i+1]}; (( i += 2 )) ;;
+      -C) gitdir=$(expand_tilde "${words[i+1]}"); (( i += 2 )) ;;
       -c|--git-dir|--work-tree|--namespace) (( i += 2 )) ;;
       *) (( i++ )) ;;
     esac
