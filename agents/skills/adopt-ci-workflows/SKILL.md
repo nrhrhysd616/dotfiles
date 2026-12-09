@@ -13,8 +13,9 @@ description: 共通ワークフローリポジトリ nrhrhysd616/ci-workflows �
 ## Step 1: 正本と最新の参照タグを確認する
 
 ```sh
-# 移動タグ（v0, v1, ...）のうち最も大きいメジャーを使う
-gh api repos/nrhrhysd616/ci-workflows/git/matching-refs/tags/v --jq '.[].ref' | grep -E '/v[0-9]+$'
+# 移動タグ（v0, v1, ...）のうちメジャーが最も大きいものを出力する。これを <移動タグ> に使う
+gh api repos/nrhrhysd616/ci-workflows/git/matching-refs/tags/v \
+  --jq '[.[].ref | select(test("/v[0-9]+$")) | ltrimstr("refs/tags/")] | max_by(ltrimstr("v") | tonumber)'
 # そのタグ時点の README（inputs・secrets・前提条件）
 gh api 'repos/nrhrhysd616/ci-workflows/contents/README.md?ref=<移動タグ>' -H 'Accept: application/vnd.github.raw'
 # 直近のリリースノート（破壊的変更と直し方が書かれる）
@@ -78,7 +79,7 @@ jobs:
 
 ## Step 5: 検証して報告する
 
-- `which actionlint` があれば `actionlint` を通す。無くても入れない（導入はユーザーに任せる）
+- `command -v actionlint` で見つかれば `actionlint` を通す。無くても入れない（導入はユーザーに任せる）
 - ブランチを push し、`gh pr checks` で共通ワークフローのジョブが動くことを確認する
 - 次はリポジトリ設定なので、このスキルでは変更しない。必要なら報告にとどめる
   - Org の Actions ポリシーが「選択した Action と reusable workflow のみ許可」なら、
