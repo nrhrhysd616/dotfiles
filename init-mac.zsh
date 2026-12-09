@@ -494,6 +494,8 @@ print_section "Claude Code User Configuration"
 link_config $SCRIPT_DIR/claude-code/CLAUDE.md $HOME/.claude/CLAUDE.md
 link_config $SCRIPT_DIR/claude-code/settings.json $HOME/.claude/settings.json
 link_config $SCRIPT_DIR/claude-code/statusline.sh $HOME/.claude/statusline.sh
+mkdir -p $HOME/.claude/hooks
+link_config $SCRIPT_DIR/claude-code/hooks/git-push-guard.zsh $HOME/.claude/hooks/git-push-guard.zsh
 
 # Custom commands
 # $HOME/.local/bin is already on $PATH via zsh/.zshrc
