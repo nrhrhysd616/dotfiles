@@ -495,7 +495,9 @@ link_config $SCRIPT_DIR/claude-code/CLAUDE.md $HOME/.claude/CLAUDE.md
 link_config $SCRIPT_DIR/claude-code/settings.json $HOME/.claude/settings.json
 link_config $SCRIPT_DIR/claude-code/statusline.sh $HOME/.claude/statusline.sh
 mkdir -p $HOME/.claude/hooks
-link_config $SCRIPT_DIR/claude-code/hooks/git-push-guard.zsh $HOME/.claude/hooks/git-push-guard.zsh
+link_config $SCRIPT_DIR/claude-code/hooks/github-protection-check.zsh $HOME/.claude/hooks/github-protection-check.zsh
+# Replaced by github-protection-check.zsh. Remove the link left by older setups
+[ -L $HOME/.claude/hooks/git-push-guard.zsh ] && rm $HOME/.claude/hooks/git-push-guard.zsh
 
 # Custom commands
 # $HOME/.local/bin is already on $PATH via zsh/.zshrc
