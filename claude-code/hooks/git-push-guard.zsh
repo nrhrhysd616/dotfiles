@@ -7,6 +7,10 @@
 # フックの ask は権限ルールの allow より先に評価され、auto mode でも分類器ではなく人に確認が回る。
 #
 # 判定できないとき（git リポジトリ外など）は何も出力せず、通常の権限フローに任せる。
+#
+# 判定は入力の cwd を起点にし、コマンド中の `cd <dir> && git push` も追う（worktree への cd を
+# 追わないと、cwd 側のブランチで誤判定する）。サブシェル `( ... )` の中の cd は外に効かず、
+# 追うと判定が複雑になるため、git push を含むコマンドでのサブシェルは deny して書き直させる。
 
 emulate -L zsh
 setopt extended_glob
@@ -17,16 +21,18 @@ cwd=$(jq -r '.cwd // empty' <<<"$input")
 [[ -n $cmd ]] || exit 0
 [[ -n $cwd && -d $cwd ]] && cd -- "$cwd"
 
-ask() {
-  jq -n --arg reason "$1" '{
+decide() {
+  jq -n --arg decision "$1" --arg reason "$2" '{
     hookSpecificOutput: {
       hookEventName: "PreToolUse",
-      permissionDecision: "ask",
+      permissionDecision: $decision,
       permissionDecisionReason: $reason
     }
   }'
   exit 0
 }
+ask() { decide ask "$1" }
+deny() { decide deny "$1" }
 
 is_protected() {
   local ref=${1#+}
@@ -94,10 +100,33 @@ check_push() {
 # コマンド全体をシェルの単語に分割し（演算子も1語になる）、git push ごとに判定する
 words=("${(@Q)${(z)cmd}}")
 operators=('&&' '||' ';' '|' '|&' '&' ';;' '(' ')' '{' '}')
+
+# サブシェル内の cd は外に効かず追えないため、git push と併用されていれば書き直させる
+lparen='('
+if (( ${words[(Ie)push]} )) && (( ${words[(Ie)$lparen]} )); then
+  deny "git push を含むコマンドでサブシェル ( ... ) は使えません（送り先を判定できないため）。cd <dir> && git push か git -C <dir> push に書き直してください"
+fi
+
 i=1
 while (( i <= ${#words} )); do
-  # コマンドの先頭（全体の先頭か演算子の直後）にある git だけを見る。`echo git push` は対象外
-  if [[ ${words[i]} != git ]] || { (( i > 1 )) && (( ! ${operators[(Ie)${words[i-1]}]} )) }; then
+  # コマンドの先頭（全体の先頭か演算子の直後）にある語だけを見る。`echo git push` は対象外
+  if (( i > 1 )) && (( ! ${operators[(Ie)${words[i-1]}]} )); then
+    (( i++ )); continue
+  fi
+  # cd / pushd は後続の git の実行場所を変えるので、フックも同じ場所へ移動する
+  if [[ ${words[i]} == (cd|pushd) ]]; then
+    (( i++ ))
+    [[ ${words[i]} == -- ]] && (( i++ ))
+    if (( i <= ${#words} )) && (( ! ${operators[(Ie)${words[i]}]} )); then
+      # 引用符を外した後の語なのでチルダは展開されていない。先頭の ~ だけ自前で展開する
+      dir=${words[i]/#\~/$HOME}
+      [[ -d $dir ]] && cd -- "$dir"
+    else
+      cd ~
+    fi
+    continue
+  fi
+  if [[ ${words[i]} != git ]]; then
     (( i++ )); continue
   fi
   (( i++ ))
