@@ -69,7 +69,8 @@ cwd のリポジトリの既定ブランチがその保護を受けているか�
     `current_user_can_bypass` が `never`。bypass リストに自分が入っていると保護にならない
   - classic のブランチ保護: PR 必須で、admin にも適用されている（「Do not allow bypassing the above settings」）。
     classic の保護は**既定で admin に効かない**ため、個人リポジトリで自分が admin なら、この設定が無いと保護にならない
-- 保護されていなければ、ユーザーへ `systemMessage` で警告し、Claude へ `additionalContext` で
+- 保護されていなければ、ユーザーへ `systemMessage` で警告し（見落とさないよう ANSI の色コードで太字・赤にしている。
+  色が効くことはドキュメントに無く、実測で確かめた挙動）、Claude へ `additionalContext` で
   「既定ブランチへ直接 push しない」と申し送る。ruleset は `protect-github-branches` スキルで作れる
 - GitHub 以外の remote、git リポジトリ外、`gh` の無い環境では何も出さない。API が失敗したときは
   「確認できなかった」と警告する

@@ -27,7 +27,9 @@ skill_hint="必要なら protect-github-branches スキルで ruleset を作れ�
 
 # 警告を出して終える。$1: ユーザー向けの警告、$2: Claude への申し送り
 warn() {
-  jq -n --arg msg "$1" --arg ctx "$2" '{
+  # 見落とさないよう systemMessage を太字・赤にする。ANSI の色が効くのはドキュメントに記載が無く、
+  # 2026-12-09 に実測で確かめた挙動。将来の版で効かなくなったら、色コードが文字のまま出ないか確認する
+  jq -n --arg msg $'\e[1;31m'"$1"$'\e[0m' --arg ctx "$2" '{
     systemMessage: $msg,
     hookSpecificOutput: {hookEventName: "SessionStart", additionalContext: $ctx}
   }'
