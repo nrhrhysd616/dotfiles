@@ -41,7 +41,8 @@ is_protected() {
 }
 
 # git -C の指定先で git を実行する
-git_in() { git ${gitdir:+-C "$gitdir"} "$@" 2>/dev/null }
+# zsh は ${gitdir:+-C "$gitdir"} を単語分割せず '-C <dir>' の1語にするため、-C とパスを別々に展開する
+git_in() { git ${gitdir:+-C} ${gitdir:+"$gitdir"} "$@" 2>/dev/null }
 
 current_branch() { git_in symbolic-ref --quiet --short HEAD }
 
