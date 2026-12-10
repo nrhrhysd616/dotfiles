@@ -167,6 +167,7 @@
   "disableClaudeAiConnectors": true,
   "syncClaudeAiSkills": false,
   "syncClaudeAiPlugins": false,
+  "enableArtifact": false,
   "language": "japanese",
   "effortLevel": "high",
   "plansDirectory": "./.claude/plans",

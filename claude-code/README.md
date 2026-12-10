@@ -23,6 +23,7 @@ Claude Code 固有のユーザー設定を置く。Codex と共有するルー�
 | `enabledPlugins` | `claude-security` | セキュリティスキャン用のプラグイン |
 | `disableClaudeAiConnectors` | `true` | claude.ai アカウントのコネクタ（Google Drive・Notion など）を CLI に読み込まない。使わない MCP ツールで毎セッションのコンテキストを消費しないため。claude.ai 側には影響しない |
 | `syncClaudeAiSkills` / `syncClaudeAiPlugins` | `false` | claude.ai のスキル・プラグイン（docx・pptx・ブラウザ操作など）を CLI に同期しない。理由は同上。ユーザースコープでしか効かない |
+| `enableArtifact` | `false` | Artifact ツール（claude.ai に HTML ページを公開する機能）を切る。CLI の作業では使わず、ツール定義とサーバー指示で毎セッション約8k tokens を消費していたため。`false` はどのスコープからでも優先され、他のファイルで `true` にしても戻らない |
 | `language` | `"japanese"` | 応答を日本語にする |
 | `effortLevel` | `"high"` | 既定の推論の深さ。**ユーザー設定のこのキーは Opus 5.5 以降では無視される**ため、そうしたモデルの分は `modelSettings` に書く |
 | `modelSettings` | `claude-opus-5-5` に `high` | モデルごとの effort。同じファイルのトップレベルの `effortLevel` より優先される |
