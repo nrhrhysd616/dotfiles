@@ -525,7 +525,7 @@ Tailscale経由で公開するコマンドです。iPadなど同じtailnetに参
 
   ```zsh
   # ディレクトリを指定するだけ（ポートは18080から空きを自動選択、インスタンス名はディレクトリ名）
-  csctl start ~/Documents/Project/github.com/nrhrhysd616/dotfiles
+  csctl start "$(ghq root)/github.com/nrhrhysd616/dotfiles"
 
   # カレントディレクトリを公開する
   csctl start

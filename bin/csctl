@@ -1192,7 +1192,7 @@ COMMANDS
   version                 Show the csctl version
 
 EXAMPLES
-  csctl start ~/Documents/Project/github.com/me/my-app
+  csctl start ~/src/my-app
   csctl start . --port 18090
   csctl list
   csctl stop my-app
