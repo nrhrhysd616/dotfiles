@@ -14,7 +14,7 @@ description: 仕様書・設計書などの資料群を読み込み、レビュ�
 - `/create-tasks` — 引数なし。リポジトリ全体を起点に対話的に読み込むファイルを決定する
 - `/create-tasks docs/` — ディレクトリを起点に、その配下を対象に絞り込む
 - `/create-tasks docs/*.md` — glob を起点に絞り込む
-- `/create-tasks docs/Phase2-Specification.md` — 単一ファイルを起点にする（従来の使い方）
+- `/create-tasks docs/Phase2-Specification.md` — 単一ファイルを起点にする
 
 ## 引数
 

@@ -6,7 +6,7 @@ description: Auto memory(MEMORY.mdおよびトピックファイル)を精査し
 # Organize Memory Skill
 
 このプロジェクトのauto memoryを精査し、恒久化する価値のある情報を特定した上で、
-CLAUDE.mdへの昇格をユーザーに提案する。CLAUDE.mdへの編集は、
+恒久的な置き場（Step 4 の表）への昇格をユーザーに提案する。CLAUDE.mdへの編集は、
 ユーザーの明示的な承認を得た後にのみ行う。
 
 ## Step 1: auto memoryディレクトリを特定する

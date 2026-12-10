@@ -6,6 +6,7 @@ description: Claude Codeのバージョンアップで追加された、個人�
 | 確認日 | 確認バージョン | 情報源 |
 | --- | --- | --- |
 | 2026-10-05 | **2.1.289** | github.com/anthropics/claude-code の CHANGELOG.md（主に 2.1.230 以降）、code.claude.com/docs |
+| 2026-12-10 | **2.1.341** | 2.1.290〜2.1.341 の CHANGELOG は**コンテキスト・指示ファイル・スキル・MCP 関連の項目だけ**確認。docs（mcp・skills・artifacts・settings-reference・model-config・best-practices）。他の分野は 2.1.289 以降を未確認 |
 
 **見直し手順:** `claude --version` が上の確認バージョンより新しければ、CHANGELOG.md を
 確認バージョンより後の節だけ読み、該当するものを追記して確認日・確認バージョンを更新する。
@@ -20,12 +21,37 @@ description: Claude Codeのバージョンアップで追加された、個人�
 | 機能 | 導入 | 何ができるか |
 | --- | --- | --- |
 | AGENTS.md 対応 | 2.1.277 | CLAUDE.md が無いプロジェクトで AGENTS.md を読む。`/config` の Project instructions で変更 |
-| `/doctor prompt-audit` | 2.1.283 | CLAUDE.md・AGENTS.md・rules・skills・agents を古いモデル向けの書き方や矛盾の観点で監査 |
+| `/doctor prompt-audit` | 2.1.283 | CLAUDE.md・AGENTS.md・rules・skills・agents を古いモデル向けの書き方や矛盾の観点で監査。中身は組み込みの `/claude-api` スキルで動くため、それを `skillOverrides` で切ると使えない。2.1.3xx で「範囲の広い ask-first ルール」「常に委譲せよ」系の指示も指摘するようになった |
 | `/skill-doctor` | 2.1.261 | 使われていないスキルと、それが消費しているコンテキストを表示 |
 | `omitClaudeMd`（agent frontmatter） | 2.1.271 | カスタムサブエージェントを user / project / local の CLAUDE.md 抜きで動かす |
 | claude.ai スキル同期 | 2.1.275 | アカウントで有効なスキルを `~/.claude/skills/synced/` に同期。止めるなら `syncClaudeAiSkills: false` |
 | `claude plugin configure <plugin>` | 2.1.285 | プラグインのオプションと未設定項目を表示・保存 |
 | Claude Mods | 2.1.287 | プラグインがペイン・ステータス行など深い挙動を変えられる（`plugin-authoring` スキル） |
+
+## コンテキストを減らす設定
+
+2026-12-10 / 2.1.341 で docs と実測により確認。`/context` で何が常駐しているかを見てから選ぶ。
+**`/context` の deferred 行（MCP tools (deferred) など）は合計に含まれない**（他の行の和が合計と一致することを実測）。
+ツール名だけが載り、定義は使うときに読まれるので削る必要はない。
+
+| 対象 | 止め方 | 効くスコープ・挙動 |
+| --- | --- | --- |
+| claude.ai コネクタ（Google Drive・Notion など） | `"disableClaudeAiConnectors": true` | 全スコープ。`true` がどこかにあれば他で `false` にしても戻らない。一時的なら `ENABLE_CLAUDEAI_MCP_SERVERS=false`、プロジェクト単位なら `/mcp` で切る（`~/.claude.json` に保存）。**実行中のセッションでも即座に外れた**（実測） |
+| Artifact ツール（`claude-artifacts`） | `"enableArtifact": false`（旧 `disableArtifact: true`）、`CLAUDE_CODE_DISABLE_ARTIFACT=1`、`permissions.deny` に `Artifact` | 全スコープで `false` が優先され、どのファイルからも戻せない。claude.ai コネクタではないので上の設定では消えない。**実行中のセッションでも即座に外れた**（実測） |
+| claude.ai から同期されたスキル | `"syncClaudeAiSkills": false` | user / local / managed のみ（project では無視）。既存分は次回起動時に `~/.claude/skills/.trash/` へ。個別に切るなら claude.ai 側で無効化する（pdf・xlsx は常に同期される） |
+| claude.ai から同期されたプラグイン（`<name>@synced`） | `"syncClaudeAiPlugins": false`、または `enabledPlugins` で `"<name>@synced": false` | 同上。既存分は `~/.claude/plugins/.trash/` へ。`claude plugin list` の「Synced from claude.ai」欄で由来が分かる |
+| 組み込みスキル（dataviz・claude-api など） | `"skillOverrides": {"<name>": "off"}`、全部なら `"disableBundledSkills": true` | プラグインのスキルには `skillOverrides` は効かない（プラグインごと切るか `permissions.deny` に `Skill(name)`） |
+| 組み込みプラグイン（`@builtin`、easel など） | `/plugin` の Built-in タブで切る | settings で `@builtin` を指定する書き方は docs に記載なし |
+
+## effort の設定
+
+2026-12-10 に settings-reference・model-config で確認。
+
+- **ユーザー設定のトップレベルの `effortLevel` は、Opus 5.5・Sonnet 5.5・Haiku 5.5・Fable 5.2 以降では無視される。**
+  そうしたモデルは `"modelSettings": {"<model-id>": {"effortLevel": "high"}}` に書く（2.1.251〜）
+- 同じファイル内では `modelSettings` がトップレベルより優先される。値は `low` / `medium` / `high` / `xhigh`（`max` は不可）
+- 優先順位: `CLAUDE_CODE_EFFORT_LEVEL` > セッション中の `/effort` > `--effort` > settings > モデルの既定
+  （model-config の記述。settings-reference は `--effort` がキーより優先とだけ書いており、`/effort` との順は食い違う）
 
 ## 権限・auto mode
 

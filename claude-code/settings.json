@@ -161,15 +161,24 @@
     "type": "command",
     "command": "~/.claude/statusline.sh"
   },
+  "enabledPlugins": {
+    "claude-security@anthropic-plugin-directory": true
+  },
+  "disableClaudeAiConnectors": true,
+  "syncClaudeAiSkills": false,
+  "syncClaudeAiPlugins": false,
+  "enableArtifact": false,
   "language": "japanese",
-  "effortLevel": "xhigh",
+  "effortLevel": "high",
   "plansDirectory": "./.claude/plans",
   "tui": "fullscreen",
   "theme": "dark-daltonized",
   "preferredNotifChannel": "iterm2_with_bell",
   "inputNeededNotifEnabled": true,
   "agentPushNotifEnabled": true,
-  "enabledPlugins": {
-    "claude-security@anthropic-plugin-directory": true
+  "modelSettings": {
+    "claude-opus-5-5": {
+      "effortLevel": "high"
+    }
   }
 }
