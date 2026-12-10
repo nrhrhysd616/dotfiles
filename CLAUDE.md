@@ -57,25 +57,12 @@ macOS開発環境のセットアップを管理する個人用dotfilesリポジ�
 - 設定ファイルを足したら、リンクを張る処理もここに足す
 - 外部の状態に依存する処理（privateリポジトリの取得など）は、失敗しても初期化全体を止めない
 
-## ディレクトリ構成
+## 構成から読み取れない約束事
 
-| ディレクトリ | 説明 |
-| --- | --- |
-| `.claude/` | このリポジトリ用のClaude Code設定（`settings.json`のみ追跡） |
-| `.github/` | GitHub Actions（`gitleaks.yml`：プルリクエストごとのシークレット検査） |
-| `agents/` | Claude CodeとCodexで共有するルール・ナレッジ・スキル。詳細は`agents/README.md` |
-| `aws/` | AWS CLI設定のテンプレート。アカウント固有の値を含むためsymlinkではなくコピーで配置する |
-| `bin/` | 自作コマンド。`~/.local/bin/`へリンクされる |
-| `claude-code/` | Claude Code固有のユーザー設定（`CLAUDE.md`・`settings.json`・`statusline.sh`・`hooks/`）。各キーの意図は`claude-code/README.md` |
-| `code-server/` | code-serverのユーザー設定。拡張機能に依存しない設定のみで構成する |
-| `cursor/` | Cursorの`keybindings.json`（`settings.json`は`vscode/`のものを共有） |
-| `git/` | Git設定、全端末の署名検証用公開鍵（`allowed_signers`）、全リポジトリ共通のgitフック（`hooks/`） |
-| `iterm2/` | iTerm2の設定・プロファイル・カラースキーム |
-| `java/` | Javaコードフォーマッター設定（Google Styleベース） |
-| `markdownlint/` | markdownlint拡張のユーザー共通ルール（`~/.markdownlint.jsonc`へリンク） |
-| `ssh/` | SSHクライアント設定と`authorized_keys` |
-| `sshd/` | SSHサーバー設定（コピーで配置する） |
-| `vscode/` | VSCodeの設定（`settings.json`はVSCode Insiders・Cursorと共有） |
-| `vscode-insiders/` | VSCode Insidersの`keybindings.json` |
-| `zed/` | Zedの設定（`keymap.json`は`vscode/keybindings.json`の独自キーを移植したもの） |
-| `zsh/` | Zshの設定（`.zshrc`） |
+各ディレクトリの中身は`ls`と各`README.md`で分かる。ここにはファイルを見ても分からないことだけを書く。
+
+- `aws/`と`sshd/`はsymlinkではなくコピーで配置する（`aws/`はアカウント固有の値を含むため）
+- `vscode/settings.json`はVSCode Insiders・Cursorと共有する。`cursor/`・`vscode-insiders/`には`keybindings.json`しか置かない
+- `zed/keymap.json`は`vscode/keybindings.json`の独自キーを移植したもの。片方を変えたらもう片方も見直す
+- `code-server/`は拡張機能に依存しない設定のみで構成する
+- `.claude/`は`settings.json`のみ追跡する（planファイルはgit管理外）

@@ -8,26 +8,7 @@
 
 ## コミットメッセージ
 
-**Conventional Commits** 形式:
-
-```txt
-<type>(<scope>): <subject>
-
-<body>
-
-<footer>
-```
-
-**Type:**
-
-- `feat`: 新機能
-- `fix`: バグ修正
-- `docs`: ドキュメント変更
-- `style`: デザイン修正
-- `refactor`: リファクタリング
-- `perf`: パフォーマンス改善
-- `test`: テスト追加・修正
-- `chore`: ビルドプロセスやツール変更
+Conventional Commits 形式で書く。
 
 ## コミットとPRの粒度
 
