@@ -69,7 +69,6 @@ Phase 2で分割すると確定した場合は **コミットグループごと�
 
 1. 対象の変更内容と `$ARGUMENTS` のヒントをもとに Conventional Commits 形式でコミットメッセージを生成する
    - 形式: `<type>(<scope>): <subject>`
-   - type: `feat` / `fix` / `docs` / `style` / `refactor` / `perf` / `test` / `chore`
 2. **確認不要** — 生成したメッセージをユーザーに提示し、自動で次へ進む
 
 #### Phase 5: git add
