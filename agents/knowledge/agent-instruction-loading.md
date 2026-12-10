@@ -38,6 +38,20 @@ Claude Code 側は 2026-10-05 に **v2.1.289** の公式ドキュメント・CHA
 - `/doctor prompt-audit`（v2.1.283〜）で CLAUDE.md / AGENTS.md / rules / skills を、
   古いモデル向けの書き方・存在しないファイル参照・相互矛盾の観点で監査できる（提案のみで勝手に書き換えない）
 
+## 現行モデル向けの指示の書き方
+
+2026-12-10 に code.claude.com/docs/en/best-practices（What you can stop doing・Keep CLAUDE.md short）と
+memory で確認。特定のモデル名ではなく「current models」についての記述。
+
+- **IMPORTANT・MUST・全大文字の強調は付けない。** 現行モデルは平易な1行に従い、強調はルールを過剰に適用させる
+- **例外を許さないルールは指示ではなく hook・deny ルール・managed settings にする。**
+  CLAUDE.md はガイドラインで、Claude は当てはまらないと判断してよいことになっている
+- 逆に、好みの問題でしかない hook は消して Claude に判断させる
+- **ファイル構成やアーキテクチャの説明は書かない。** Claude はリポジトリを自分で読む。
+  コードから読み取れないことだけを書く
+- 背景説明はコードのコメントや README に置き、CLAUDE.md には編集時に守ることだけを書く
+  （dotfiles で実施し、プロジェクトの CLAUDE.md が 17KB → 4KB になった）
+
 ## Claude Code の AGENTS.md 読み込み（v2.1.277〜）
 
 2026-10-05 に code.claude.com/docs/en/memory で確認。
