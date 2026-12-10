@@ -292,6 +292,33 @@ Claude CodeとCodexに、同じルール・ナレッジ・スキルを全端末�
 新しい端末では`init-mac.zsh`が`agent-knowledge-private`を`ghq get`しますが、
 アクセスできない場合は警告を出して`private`層を空のままにし、初期化は続行します。
 
+#### private層の編集
+
+`private`層の実体は、ghqの配置規則に従い`$(ghq root)/github.com/nrhrhysd616/agent-knowledge-private`にあります。
+`~/.agents/knowledge/private`などはそこへのシンボリックリンクです。
+Claude Codeはリンク先の実パスでも権限を判定するため、このリポジトリで起動したセッションからは、
+そのままでは作業ディレクトリ外として扱われ、読み書きのたびに確認が出ます。
+
+このリポジトリのセッションから確認なしで読み書きするには、`.claude/settings.local.json`に
+private側のリポジトリを追加の作業ディレクトリとして登録します。
+
+```json
+{
+  "permissions": {
+    "additionalDirectories": [
+      "<ghq rootの絶対パス>/github.com/nrhrhysd616/agent-knowledge-private"
+    ]
+  }
+}
+```
+
+- 端末ごとに手で作るファイルです。`git/.gitignore_global`で除外しているので追跡されません。
+  共有する`.claude/settings.json`に書かないのは、端末固有の絶対パスになるためです
+  （`~`や相対パスが使えるかは公式ドキュメントに記載がありません）
+- ファイルを保存すると起動中のセッションにも反映されます（v2.1.341で実測）。
+  一時的に足すだけなら`/add-dir <上記のパス>`でも足ります
+- privateリポジトリへの変更は、このリポジトリとは別にcommit・pushが必要です
+
 #### 追加・更新
 
 エージェントに「これを覚えて」「今後は〜して」と頼むと、`knowledge`スキルが起動して
