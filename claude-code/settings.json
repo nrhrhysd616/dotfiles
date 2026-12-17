@@ -33,6 +33,7 @@
       "Read(**/*.pem)",
       "Read(**/id_rsa*)",
       "Read(**/id_ed25519*)",
+      "Read(**/id_git_sign)",
       "Bash(sudo rm *)",
       "Bash(git push --force *)",
       "Read(./secrets/**)"
@@ -51,7 +52,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "/Users/nrhrhysd616/.config/iterm2/cc-status"
+            "command": "[ -x ~/.config/iterm2/cc-status ] && ~/.config/iterm2/cc-status || true"
           }
         ]
       }
@@ -61,7 +62,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "/Users/nrhrhysd616/.config/iterm2/cc-status"
+            "command": "[ -x ~/.config/iterm2/cc-status ] && ~/.config/iterm2/cc-status || true"
           }
         ]
       }
@@ -71,7 +72,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "/Users/nrhrhysd616/.config/iterm2/cc-status"
+            "command": "[ -x ~/.config/iterm2/cc-status ] && ~/.config/iterm2/cc-status || true"
           }
         ]
       }
@@ -81,7 +82,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "/Users/nrhrhysd616/.config/iterm2/cc-status"
+            "command": "[ -x ~/.config/iterm2/cc-status ] && ~/.config/iterm2/cc-status || true"
           }
         ]
       }
@@ -91,7 +92,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "/Users/nrhrhysd616/.config/iterm2/cc-status"
+            "command": "[ -x ~/.config/iterm2/cc-status ] && ~/.config/iterm2/cc-status || true"
           }
         ]
       }
@@ -101,7 +102,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "/Users/nrhrhysd616/.config/iterm2/cc-status"
+            "command": "[ -x ~/.config/iterm2/cc-status ] && ~/.config/iterm2/cc-status || true"
           }
         ]
       },
@@ -121,7 +122,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "/Users/nrhrhysd616/.config/iterm2/cc-status"
+            "command": "[ -x ~/.config/iterm2/cc-status ] && ~/.config/iterm2/cc-status || true"
           }
         ]
       }
@@ -131,7 +132,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "/Users/nrhrhysd616/.config/iterm2/cc-status"
+            "command": "[ -x ~/.config/iterm2/cc-status ] && ~/.config/iterm2/cc-status || true"
           }
         ]
       }
@@ -141,7 +142,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "/Users/nrhrhysd616/.config/iterm2/cc-status"
+            "command": "[ -x ~/.config/iterm2/cc-status ] && ~/.config/iterm2/cc-status || true"
           }
         ]
       }
@@ -151,7 +152,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "/Users/nrhrhysd616/.config/iterm2/cc-status"
+            "command": "[ -x ~/.config/iterm2/cc-status ] && ~/.config/iterm2/cc-status || true"
           }
         ]
       }
