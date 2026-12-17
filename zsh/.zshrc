@@ -1,4 +1,5 @@
 # homebrew PATH (Apple Silicon)
+# Ubuntuではこのパスが無いので何もしない（Ubuntuはaptとmiseで管理する）
 if [ -e /opt/homebrew/bin/brew ]; then
   eval "$(/opt/homebrew/bin/brew shellenv)"
 fi
@@ -10,7 +11,8 @@ alias ls='ls -F'
 alias la='ls -A'
 alias ll='ls -lh'
 alias lla='ll -A'
-alias speedtest='networkQuality'
+# macOS標準のnetworkQualityを使う。Ubuntuには相当するコマンドが無い
+[[ $OSTYPE == darwin* ]] && alias speedtest='networkQuality'
 
 # historyexec command
 function historyexec() {
@@ -35,21 +37,25 @@ export SDKMAN_DIR="$HOME/.sdkman"
 [[ -s "$HOME/.sdkman/bin/sdkman-init.sh" ]] && source "$HOME/.sdkman/bin/sdkman-init.sh"
 
 # iTerm2 shell integration load
+# macOSのiTerm2からSSHで入ったUbuntuでも機能するため、OSを問わず読み込む
 [[ -s "${HOME}/.iterm2_shell_integration.zsh" ]] && source "${HOME}/.iterm2_shell_integration.zsh"
 
-# Herd configurations
-[[ -d "$HOME/Library/Application Support/Herd" ]] # @see https://zsh.sourceforge.io/Doc/Release/Conditional-Expressions.html#Conditional-Expressions
-if [ $? -eq 0 ] ; then
-  # Herd injected PHP binary.
-  export PATH="$HOME/Library/Application Support/Herd/bin":$PATH
-  # Herd injected PHP 8.3 configuration.
-  export HERD_PHP_83_INI_SCAN_DIR="$HOME/Library/Application Support/Herd/config/php/83/"
-fi
+# macOS専用のアプリケーションが置くパス
+if [[ $OSTYPE == darwin* ]]; then
+  # Herd configurations
+  [[ -d "$HOME/Library/Application Support/Herd" ]] # @see https://zsh.sourceforge.io/Doc/Release/Conditional-Expressions.html#Conditional-Expressions
+  if [ $? -eq 0 ] ; then
+    # Herd injected PHP binary.
+    export PATH="$HOME/Library/Application Support/Herd/bin":$PATH
+    # Herd injected PHP 8.3 configuration.
+    export HERD_PHP_83_INI_SCAN_DIR="$HOME/Library/Application Support/Herd/config/php/83/"
+  fi
 
-# Android Studio PATH
-export ANDROID_HOME=$HOME/Library/Android/sdk
-export PATH=$PATH:$ANDROID_HOME/emulator
-export PATH=$PATH:$ANDROID_HOME/platform-tools
+  # Android Studio PATH
+  export ANDROID_HOME=$HOME/Library/Android/sdk
+  export PATH=$PATH:$ANDROID_HOME/emulator
+  export PATH=$PATH:$ANDROID_HOME/platform-tools
+fi
 
 # Prompt
 local p_current="%F{green}@%2d%f"
