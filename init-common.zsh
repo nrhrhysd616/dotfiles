@@ -144,7 +144,10 @@ function install_mise_tools() {
 function sdk_latest_java() {
   local major=$1
   local fallback=$2
-  local resolved=$(sdk list java 2>/dev/null | grep -oE "\b${major}(\.[0-9]+)+-amzn" | head -1)
+  # 識別子は表の最後の列にあるので、"| " の直後から一致させる。
+  # 単に \b で区切ると "26.0.2.0+11.1-amzn" の途中から "11.1-amzn" を拾ってしまう
+  local resolved=$(sdk list java 2>/dev/null | grep -oE "\| ${major}(\.[0-9]+)+-amzn" | head -1)
+  resolved=${resolved#| }
   echo ${resolved:-$fallback}
 }
 
