@@ -58,8 +58,28 @@ if [[ $OSTYPE == darwin* ]]; then
 fi
 
 # Prompt
+# SSHで入っているときだけ、接続先のOS名を先頭に出し、端末のタイトルも変える。
+# macOSからUbuntuへ入ったとき、手元のMacのシェルと見分けるため。
+# ホスト名は長いので使わず、/etc/os-releaseのID（ubuntuなど）を出す。読めなければホスト名にする
+local p_remote=""
+if [[ -n $SSH_CONNECTION ]]; then
+  if [[ $OSTYPE == darwin* ]]; then
+    typeset -g SSH_PROMPT_LABEL=macos
+  else
+    typeset -g SSH_PROMPT_LABEL=$(. /etc/os-release 2>/dev/null && print -r -- $ID)
+  fi
+  : ${SSH_PROMPT_LABEL:=%m}
+  p_remote="%B%F{magenta}[$SSH_PROMPT_LABEL]%f%b "
+
+  # 端末(iTerm2のタブ・ウィンドウ)のタイトル。コマンドが書き換えることがあるので、プロンプトのたびに戻す
+  function _set_ssh_title() {
+    print -Pn "\e]0;ssh: $SSH_PROMPT_LABEL\a"
+  }
+  autoload -Uz add-zsh-hook
+  add-zsh-hook precmd _set_ssh_title
+fi
 local p_current="%F{green}@%2d%f"
 local p_history="%F{yellow}%!%f"
 local p_endmark="%B%(?,%F{green}$,%F{red}!!\$!!)%f%b"
-PROMPT="$p_current $p_history$p_endmark"
+PROMPT="$p_remote$p_current $p_history$p_endmark"
 
