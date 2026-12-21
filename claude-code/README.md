@@ -9,7 +9,10 @@ Claude Code 固有のユーザー設定を置く。Codex と共有するルー�
 | `statusline.sh` | `~/.claude/statusline.sh`（シンボリックリンク） | ステータスライン。RunCat Neo 向けに `runcat-metrics.json` も書き出す（git 管理外） |
 | `hooks/github-protection-check.zsh` | `~/.claude/hooks/github-protection-check.zsh`（シンボリックリンク） | セッション開始時に、既定ブランチが GitHub 側で保護されていなければ警告する SessionStart フック（下の「既定ブランチの保護」） |
 
-リンクは `init-mac.zsh` が張る。以下は `settings.json` の解説（JSON にはコメントを書けないため、ここに書く）。
+リンクは `init-mac.zsh`・`init-ubuntu.zsh`（共通部分の `init-common.zsh`）が張る。
+以下は `settings.json` の解説。settings.json は厳密な JSON で、`//` のコメントを書くと
+Claude Code が次の起動時に Settings Error としてファイルごと読み飛ばすうえ、`/config` などで
+Claude Code 自身がこのファイルを書き直すため、解説はここに書く。
 各キーの仕様は公式の [settings reference](https://code.claude.com/docs/en/settings-reference) を参照。
 
 ## 各キーの意図
@@ -25,13 +28,16 @@ Claude Code 固有のユーザー設定を置く。Codex と共有するルー�
 | `syncClaudeAiSkills` / `syncClaudeAiPlugins` | `false` | claude.ai のスキル・プラグイン（docx・pptx・ブラウザ操作など）を CLI に同期しない。理由は同上。ユーザースコープでしか効かない |
 | `enableArtifact` | `false` | Artifact ツール（claude.ai に HTML ページを公開する機能）を切る。CLI の作業では使わず、ツール定義とサーバー指示で毎セッション約8k tokens を消費していたため。`false` はどのスコープからでも優先され、他のファイルで `true` にしても戻らない |
 | `language` | `"japanese"` | 応答を日本語にする |
-| `effortLevel` | `"high"` | 既定の推論の深さ。**ユーザー設定のこのキーは Opus 5.5 以降では無視される**ため、そうしたモデルの分は `modelSettings` に書く |
-| `modelSettings` | `claude-opus-5-5` に `high` | モデルごとの effort。同じファイルのトップレベルの `effortLevel` より優先される |
+| `effortLevel` | `"high"` | 既定の推論の深さ。**ユーザー設定のこのキーは Opus 5.5・Sonnet 5.5・Haiku 5.5・Fable 5.2 とそれ以降のモデルでは無視される**ため、そうしたモデルの分は `modelSettings` に書く |
+| `modelSettings` | モデル名ごとのオブジェクト | モデルごとの設定。同じファイルのトップレベルの `effortLevel`・`autoCompactWindow` より優先される。`/effort`・`/autocompact`・`/config` で変えると Claude Code がここへ書き込む |
+| `modelSettings.<model>.effortLevel` | `claude-opus-5-5` に `"high"` | そのモデルの推論の深さ |
+| `modelSettings.<model>.autoCompactWindow` | 各モデルに `1000000` | 会話がこのトークン数に達したら自動で要約（compact）する。モデルのコンテキストの上限を超える値は上限で頭打ちになるので、実質「上限まで使い切ってから要約する」設定。未設定ならモデルごとの既定値になる |
 | `plansDirectory` | `"./.claude/plans"` | plan mode の計画ファイルを各プロジェクトの `.claude/plans/` に書く（既定は `~/.claude/plans`）。プロジェクトごとに計画を追えるようにするため。このリポジトリでは `.gitignore` 済み |
 | `tui` | `"fullscreen"` | ちらつきのないフルスクリーン描画を使う |
 | `theme` | `"dark-daltonized"` | 色覚多様性に配慮したダークテーマ |
 | `preferredNotifChannel` | `"iterm2_with_bell"` | 完了・確認待ちを iTerm2 の通知とベルで知らせる |
-| `inputNeededNotifEnabled` / `agentPushNotifEnabled` | `true` | Remote Control 経由でスマートフォンにプッシュ通知を送る |
+| `inputNeededNotifEnabled` | `true` | 権限の確認や質問で入力待ちになったら、スマートフォンにプッシュ通知を送る（`/config` の「Push when actions required」） |
+| `agentPushNotifEnabled` | `true` | Claude が知らせる価値があると判断したときに、スマートフォンにプッシュ通知を送る（`/config` の「Push when Claude decides」） |
 
 `model` は固定していない。セッション側の選択に従わせるため。
 
@@ -91,12 +97,13 @@ cwd のリポジトリの既定ブランチがその保護を受けているか�
 iTerm2 の Claude Code 連携（iTerm2 > Install Claude Code Integration）が追加した hooks。
 10種類のイベントで `cc-status` を呼び、タブごとに Claude の状態（作業中・確認待ち・待機中）を表示する。
 
-- **コマンドは iTerm2 が書いた絶対パス `/Users/<name>/.config/iterm2/cc-status` のまま残す。**
-  iTerm2 はコマンド文字列が完全に一致するかで「インストール済み」と判定している。`$HOME` や `~` に
-  書き換えると「連携が壊れている」と判定されて再インストールを勧められ、承諾するとこのファイルが書き直される
-  （下の「シンボリックリンクが外れたら」につながる）
+- **コマンドは `[ -x ~/.config/iterm2/cc-status ] && ~/.config/iterm2/cc-status || true` にしている。**
+  iTerm2 が書くのは絶対パス `/Users/<name>/.config/iterm2/cc-status` だけのコマンドだが、Ubuntu など
+  `cc-status` の無い端末でもこのファイルを共有するため、ファイルがあるときだけ実行する形に書き換えた
+- iTerm2 はコマンド文字列が完全に一致するかで「インストール済み」と判定している。そのため iTerm2 から
+  「連携が壊れている」と再インストールを勧められることがある。承諾するとこのファイルが書き直されるので
+  （下の「シンボリックリンクが外れたら」につながる）、承諾しない
 - `~/.config/iterm2/cc-status` は、iTerm2 が自分で作る iTerm.app 同梱バイナリへのリンクなので、リポジトリには含めない
-- iTerm2 の無い端末では hook が失敗するが、作業を止めないエラー扱いなので実害はない
 
 ## シンボリックリンクが外れたら
 
