@@ -1,0 +1,524 @@
+#!/usr/bin/env zsh
+#
+# gen-linux-git-signkey - Gitのコミット署名に使う鍵をLinuxに用意する
+#
+# パスフレーズ無しのed25519鍵を~/.ssh/id_git_signに作り、gitconfigと
+# 署名者リストへの登録まで行う。何度実行しても同じ状態に収束する(冪等)。
+#
+# macOSではSecure Enclaveに鍵を置く(gen-mac-git-signkey)が、Linuxには相当する
+# ハードウェアが無い。コーディングエージェントに無人で署名させるため、
+# パスフレーズも認証器へのタッチも要らないファイル鍵を使う。
+#
+# macOS版と違い、この鍵は**署名専用**でGitHubへのSSH認証には使わない。
+# Linux端末からのfetch・pushは、対象リポジトリと権限を絞ったfine-grained token
+# (HTTPS)で行う。鍵が漏れても、署名を偽造されるだけでリポジトリには触れない。
+# 同じ理由で、GitHubへの鍵の登録もこのコマンドからは行わない
+# (トークンにSSH鍵を書き込む権限を持たせないため)。公開鍵を表示して、
+# ブラウザからSigning Keyとして登録するよう案内する。
+#
+# 重要な前提: 秘密鍵はただのファイルなので、この端末で同じユーザーとして動く
+# プロセスなら読み出せる。端末ごとに別の鍵を作るのは、漏れたときに
+# その端末の鍵だけをGitHubから外せば済むようにするため。
+# 鍵のパスとgitconfigの構造はmacOSと揃えてある。
+#
+# @see gen-mac-git-signkey (macOS版。gitconfigと署名者リストの扱いはこれに合わせている)
+
+# ユーザーの環境設定に影響されないよう、zshの既定オプション状態にリセットする
+emulate -R zsh
+# pipe_fail: パイプ中のどれかが失敗したら全体を失敗扱いにする
+# no_unset : 未定義変数を参照したらエラーにする（タイポ対策）
+setopt pipe_fail no_unset
+
+readonly GEN_LINUX_GIT_SIGNKEY_VERSION="1.0.0"
+
+readonly KEY_PATH="$HOME/.ssh/id_git_sign"
+readonly PUB_PATH="$KEY_PATH.pub"
+
+# gitconfigのうち端末ごとに絶対パスが変わる項目はこちらに書く。
+# 共有される.gitconfigにはチルダを使えない項目があるため、macOSと同じ置き場を使う
+readonly USER_LOCAL_CONFIG="$HOME/.gitconfig.user.local"
+
+# このスクリプトはリポジトリ内にあり$HOME/.local/binからシンボリックリンク
+# されている。${0:A}でリンクを解決した実体のパスが得られるので、そこから
+# リポジトリのルートと、全端末で共有する署名者リストの位置を割り出す
+readonly REPO_ROOT="${0:A:h:h}"
+readonly REPO_ALLOWED_SIGNERS="$REPO_ROOT/git/allowed_signers"
+readonly HOME_ALLOWED_SIGNERS="$HOME/.ssh/allowed_signers"
+
+# GitHubの鍵のタイトルと署名者リストのコメントで、鍵の種類を示す
+readonly KEY_LABEL="ed25519"
+
+# ---------------------------------------------------------------------------
+# 出力ヘルパー
+# ---------------------------------------------------------------------------
+
+# 端末に出力するときだけ色を付ける（パイプやリダイレクト時は制御文字を混ぜない）
+if [[ -t 1 ]]; then
+  RED=$'\033[0;31m'
+  GREEN=$'\033[0;32m'
+  YELLOW=$'\033[0;33m'
+  BLUE=$'\033[0;34m'
+  DIM=$'\033[2m'
+  BOLD=$'\033[1m'
+  NC=$'\033[0m'
+else
+  RED="" GREEN="" YELLOW="" BLUE="" DIM="" BOLD="" NC=""
+fi
+
+function print_info() {
+  echo "${BLUE}ℹ $1${NC}"
+}
+
+function print_success() {
+  echo "${GREEN}✓ $1${NC}"
+}
+
+# 警告・エラーは標準エラー出力へ
+function print_warning() {
+  echo "${YELLOW}⚠ $1${NC}" >&2
+}
+
+function print_error() {
+  echo "${RED}✗ $1${NC}" >&2
+}
+
+# エラーを表示して終了する
+# @param message エラーメッセージ
+function die() {
+  print_error "$*"
+  exit 1
+}
+
+# ---------------------------------------------------------------------------
+# 実行環境の確認
+# ---------------------------------------------------------------------------
+
+function require_linux() {
+  [[ "$(uname)" == "Linux" ]] \
+    || die "Linux only (this machine is $(uname)). On macOS use gen-mac-git-signkey"
+  command -v ssh-keygen >/dev/null 2>&1 || die "ssh-keygen not found (install openssh-client)"
+}
+
+# ---------------------------------------------------------------------------
+# 鍵ファイル
+# ---------------------------------------------------------------------------
+
+# 公開鍵の「種別＋本体」だけを取り出す。コメント欄は比較の邪魔になるので落とす
+# @param path 公開鍵ファイルのパス
+function pubkey_body() {
+  awk '{ print $1 " " $2 }' "$1"
+}
+
+# 署名者リストから、指定した鍵の行を探す。
+# 行は「principals [options] 種別 本体 [コメント]」の形で、principalsはカンマ区切り。
+# 鍵本体だけで照合するとメールアドレスの食い違いを見逃すので、principalsも返して呼び出し側で確かめる
+# @param file 署名者リストのパス
+# @param body 公開鍵の「種別＋本体」
+# @stdout "行番号 principals"（見つからなければ何も出さない）
+function find_signer_line() {
+  awk -v body="$2" '
+    /^[[:space:]]*(#|$)/ { next }
+    index($0 " ", " " body " ") > 0 { print NR " " $1; exit }
+  ' "$1"
+}
+
+# principals(カンマ区切り)にメールアドレスが含まれるか
+# @param principals 署名者リストの第1欄
+# @param email user.email
+function principals_include() {
+  local p
+  for p in ${(s:,:)1}; do
+    [[ "$p" == "$2" ]] && return 0
+  done
+  return 1
+}
+
+# この端末を識別する名前。GitHub上の鍵のタイトルと署名者リストのコメントに使う
+function machine_name() {
+  echo "${HOST%%.*}"
+}
+
+# 鍵が無ければ作る。秘密鍵だけ残っている場合は公開鍵を作り直す
+function ensure_key() {
+  mkdir -p "$HOME/.ssh"
+  chmod 700 "$HOME/.ssh"
+
+  if [[ -f "$KEY_PATH" ]]; then
+    if [[ ! -f "$PUB_PATH" ]]; then
+      ssh-keygen -y -f "$KEY_PATH" > "$PUB_PATH" </dev/null \
+        || die "could not derive $PUB_PATH from $KEY_PATH (is it passphrase-protected?)"
+      chmod 644 "$PUB_PATH"
+      print_success "Restored the public key $PUB_PATH"
+    fi
+    print_success "Key already exists ($KEY_PATH)"
+    return 0
+  fi
+
+  # -N "" でパスフレーズ無しにする。署名やpushのたびに入力を求められると
+  # エージェントが止まるため
+  ssh-keygen -q -t ed25519 -N "" -C "git-sign@$(machine_name)" -f "$KEY_PATH" </dev/null \
+    || die "ssh-keygen failed to create $KEY_PATH"
+  chmod 600 "$KEY_PATH"
+  chmod 644 "$PUB_PATH"
+  print_success "Created $KEY_PATH"
+}
+
+# ---------------------------------------------------------------------------
+# gitconfigへの登録
+# ---------------------------------------------------------------------------
+
+# 端末ごとに絶対パスが変わる項目を~/.gitconfig.user.localへ書き込む
+function configure_git() {
+  if [[ ! -f "$USER_LOCAL_CONFIG" ]]; then
+    if [[ -f "$REPO_ROOT/git/.gitconfig.user.local" ]]; then
+      cp "$REPO_ROOT/git/.gitconfig.user.local" "$USER_LOCAL_CONFIG"
+      print_warning "Created $USER_LOCAL_CONFIG from the template - fill in user.name and user.email"
+    else
+      die "$USER_LOCAL_CONFIG not found and no template in $REPO_ROOT/git"
+    fi
+  fi
+
+  git config --file "$USER_LOCAL_CONFIG" user.signingkey "$KEY_PATH" \
+    || die "failed to write user.signingkey to $USER_LOCAL_CONFIG"
+  print_success "Set user.signingkey in $USER_LOCAL_CONFIG"
+
+  # ファイル鍵なら標準のssh-keygenで署名できる。macOSから持ち込んだ設定などで
+  # 別のプログラム(mac-ssh-keygen)を指していると署名に失敗するので外す
+  if git config --file "$USER_LOCAL_CONFIG" --get gpg.ssh.program >/dev/null 2>&1; then
+    git config --file "$USER_LOCAL_CONFIG" --unset gpg.ssh.program \
+      || die "failed to unset gpg.ssh.program in $USER_LOCAL_CONFIG"
+    print_success "Removed gpg.ssh.program (the standard ssh-keygen signs file keys)"
+  fi
+}
+
+# ---------------------------------------------------------------------------
+# GitHubへの登録
+# ---------------------------------------------------------------------------
+
+# GitHub上の署名鍵の一覧から、この端末の公開鍵を探す。
+# user/ssh_signing_keys(自分の鍵一覧)はトークンに権限が要るため、誰でも読める
+# users/<login>/ssh_signing_keys を使う。ログイン名だけはgh経由で取る
+# @return 0 登録済み / 1 未登録 / 2 確かめられない(gh未導入・未認証など)
+function github_signing_key_status() {
+  command -v gh >/dev/null 2>&1 || return 2
+  local login
+  login=$(gh api user --jq .login 2>/dev/null) || return 2
+  [[ -n "$login" ]] || return 2
+
+  local keys
+  keys=$(gh api --paginate "users/$login/ssh_signing_keys" --jq '.[].key' 2>/dev/null) || return 2
+  grep -qxF -- "$(pubkey_body "$PUB_PATH")" <<< "$keys"
+}
+
+# 署名鍵の登録状況を表示し、未登録なら登録手順を案内する。
+# 登録そのものはしない（トークンにSSH鍵を書き込む権限を持たせないため）
+function check_github_signing_key() {
+  local key_status=0
+  github_signing_key_status || key_status=$?
+
+  case $key_status in
+    0)
+      print_success "Registered on GitHub as a signing key"
+      return 0
+      ;;
+    1) print_warning "Not registered on GitHub as a signing key yet" ;;
+    *) print_warning "Could not check GitHub (gh not found or not signed in)" ;;
+  esac
+
+  print_info "Add it at https://github.com/settings/ssh/new as a ${BOLD}Signing Key${NC}${BLUE}"
+  print_info "  Title: $(machine_name) ($KEY_LABEL)"
+  print_info "  Do not add it as an Authentication Key: this machine pushes over HTTPS"
+  echo ""
+  echo "${DIM}$(cat "$PUB_PATH")${NC}"
+  echo ""
+}
+
+# ---------------------------------------------------------------------------
+# 署名者リスト(allowed_signers)
+# ---------------------------------------------------------------------------
+
+# git log --show-signature でローカル検証できるよう、この端末の公開鍵を
+# リポジトリ側の署名者リストへ追記する。端末ごとに鍵が増えるので、
+# リポジトリで一元管理して全端末で共有する。
+# コミットまでは行わない（リポジトリへの変更は利用者に確認してもらう）
+function update_allowed_signers() {
+  local email
+  email=$(git config --get user.email 2>/dev/null || true)
+  if [[ -z "$email" ]]; then
+    print_warning "user.email is not set - skipped updating allowed_signers"
+    print_info "Set it in $USER_LOCAL_CONFIG and run this command again"
+    return 0
+  fi
+
+  local body match lineno principals
+  body=$(pubkey_body "$PUB_PATH")
+  [[ -f "$REPO_ALLOWED_SIGNERS" ]] && match=$(find_signer_line "$REPO_ALLOWED_SIGNERS" "$body")
+
+  if [[ -n "$match" ]]; then
+    lineno=${match%% *}
+    principals=${match#* }
+    if principals_include "$principals" "$email"; then
+      print_success "This machine's key is already in $REPO_ALLOWED_SIGNERS"
+    else
+      # 鍵はあるがuser.emailが無い（打ち間違えた・変えた）と、git log --show-signature
+      # の検証が通らない。古いアドレスは、それで署名した過去のコミットを検証するために
+      # 残し、principalsに今のアドレスを書き足す（git/allowed_signersの古い行を消さないのと同じ理由）
+      local tmp
+      tmp=$(mktemp) || die "mktemp failed"
+      awk -v n="$lineno" -v e="$email" \
+        'NR == n { $0 = $1 "," e substr($0, length($1) + 1) } { print }' \
+        "$REPO_ALLOWED_SIGNERS" > "$tmp" \
+        && cat "$tmp" > "$REPO_ALLOWED_SIGNERS" \
+        || { rm -f "$tmp"; die "failed to update $REPO_ALLOWED_SIGNERS"; }
+      rm -f "$tmp"
+      print_warning "This machine's key was listed for $principals, not $email"
+      print_success "Added $email to line $lineno of $REPO_ALLOWED_SIGNERS"
+      print_info "If $principals was a typo, remove it from that line by hand"
+      print_warning "Commit and push it so your other machines can verify these signatures"
+    fi
+  else
+    # 末尾に改行が無いファイルへ追記すると行が繋がってしまう。
+    # コマンド置換は末尾の改行を落とすので、$(tail -c1)が空なら改行済みと分かる
+    if [[ -s "$REPO_ALLOWED_SIGNERS" && -n "$(tail -c1 "$REPO_ALLOWED_SIGNERS")" ]]; then
+      echo "" >> "$REPO_ALLOWED_SIGNERS"
+    fi
+    {
+      echo "# $(machine_name) ($KEY_LABEL)"
+      echo "$email $body"
+    } >> "$REPO_ALLOWED_SIGNERS" || die "failed to append to $REPO_ALLOWED_SIGNERS"
+    print_success "Added this machine's key to $REPO_ALLOWED_SIGNERS"
+    print_warning "Commit and push it so your other machines can verify these signatures"
+  fi
+
+  # ~/.ssh/allowed_signersがリポジトリを指していないと、追記した鍵が
+  # ローカル検証に使われない
+  if [[ ! -L "$HOME_ALLOWED_SIGNERS" ]]; then
+    print_warning "$HOME_ALLOWED_SIGNERS is not a symlink to the repository"
+    print_info "Run init-ubuntu.zsh, or link it by hand:"
+    echo "  ln -nfs $REPO_ALLOWED_SIGNERS $HOME_ALLOWED_SIGNERS"
+  fi
+}
+
+# ---------------------------------------------------------------------------
+# 署名テスト
+# ---------------------------------------------------------------------------
+
+# 実際に署名して、入力を求められずに通ることとローカル検証が成立することを確かめる
+function sign_test() {
+  local tmpdir
+  tmpdir=$(mktemp -d) || { print_error "mktemp failed"; return 1; }
+  echo "gen-linux-git-signkey sign test" > "$tmpdir/payload"
+
+  if ! ssh-keygen -Y sign -n git -f "$KEY_PATH" "$tmpdir/payload" </dev/null >/dev/null 2>&1; then
+    rm -rf "$tmpdir"
+    print_error "Signing failed"
+    return 1
+  fi
+  print_success "Signing works"
+
+  local email
+  email=$(git config --get user.email 2>/dev/null || true)
+  if [[ -n "$email" && -r "$HOME_ALLOWED_SIGNERS" ]]; then
+    if ssh-keygen -Y verify -f "$HOME_ALLOWED_SIGNERS" -I "$email" -n git \
+      -s "$tmpdir/payload.sig" < "$tmpdir/payload" >/dev/null 2>&1; then
+      print_success "Local verification works (git log --show-signature)"
+    else
+      print_warning "Local verification failed - is this machine's key in $HOME_ALLOWED_SIGNERS?"
+    fi
+  fi
+
+  rm -rf "$tmpdir"
+}
+
+# ---------------------------------------------------------------------------
+# サブコマンド
+# ---------------------------------------------------------------------------
+
+function cmd_setup() {
+  require_linux
+
+  echo "${BOLD}Key files${NC}"
+  ensure_key
+
+  echo "\n${BOLD}Git configuration${NC}"
+  configure_git
+
+  echo "\n${BOLD}GitHub${NC}"
+  check_github_signing_key
+
+  echo "\n${BOLD}Allowed signers${NC}"
+  update_allowed_signers
+
+  echo "\n${BOLD}Signing test${NC}"
+  sign_test
+
+  echo ""
+  print_success "Done"
+}
+
+function cmd_recreate() {
+  require_linux
+
+  # 古い鍵は消さずに退避する。漏えいを疑って作り直すときに、
+  # どの鍵をGitHubから外すべきか後から確かめられるようにするため
+  echo "${BOLD}Backing up the current key${NC}"
+  local ts f
+  ts=$(date +%Y%m%d%H%M%S)
+  for f in "$KEY_PATH" "$PUB_PATH"; do
+    if [[ -e "$f" ]]; then
+      mv "$f" "$f.bak.$ts"
+      print_success "Moved $f to $f.bak.$ts"
+    fi
+  done
+
+  echo ""
+  cmd_setup
+
+  echo ""
+  print_warning "The old key is still registered on GitHub and listed in git/allowed_signers"
+  print_info "Keep them so past commits stay Verified - unless the old key leaked:"
+  print_info "then delete it from GitHub. Its commits become Unverified, which is the point."
+  print_info "GitHub keys: https://github.com/settings/keys"
+}
+
+function cmd_status() {
+  require_linux
+
+  echo "${BOLD}Key files${NC}"
+  local f
+  for f in "$KEY_PATH" "$PUB_PATH"; do
+    if [[ -f "$f" ]]; then
+      print_success "$f ($(stat -c '%A' "$f"))"
+    else
+      print_warning "$f is missing - run gen-linux-git-signkey"
+    fi
+  done
+  [[ -f "$PUB_PATH" ]] && echo "  ${DIM}$(pubkey_body "$PUB_PATH")${NC}"
+
+  echo "\n${BOLD}Git configuration${NC}"
+  local key value
+  for key in gpg.format user.signingkey gpg.ssh.allowedSignersFile commit.gpgsign; do
+    value=$(git config --get "$key" 2>/dev/null || true)
+    if [[ -n "$value" ]]; then
+      echo "  $key = ${DIM}$value${NC}"
+    else
+      print_warning "$key is not set"
+    fi
+  done
+  value=$(git config --get gpg.ssh.program 2>/dev/null || true)
+  if [[ -n "$value" ]]; then
+    print_warning "gpg.ssh.program = $value (not needed on Linux - run gen-linux-git-signkey)"
+  fi
+
+  echo "\n${BOLD}GitHub${NC}"
+  if [[ ! -f "$PUB_PATH" ]]; then
+    print_warning "no public key to look up"
+  else
+    local key_status=0
+    github_signing_key_status || key_status=$?
+    case $key_status in
+      0) print_success "Registered as a signing key" ;;
+      1) print_warning "Not registered as a signing key - run gen-linux-git-signkey for the steps" ;;
+      *) print_warning "Could not check (gh not found or not signed in)" ;;
+    esac
+  fi
+
+  echo "\n${BOLD}Allowed signers${NC}"
+  if [[ -L "$HOME_ALLOWED_SIGNERS" ]]; then
+    print_success "$HOME_ALLOWED_SIGNERS -> $(readlink "$HOME_ALLOWED_SIGNERS")"
+  elif [[ -f "$HOME_ALLOWED_SIGNERS" ]]; then
+    print_warning "$HOME_ALLOWED_SIGNERS is a regular file, not a symlink to the repository"
+  else
+    print_warning "$HOME_ALLOWED_SIGNERS is missing"
+  fi
+  if [[ -f "$PUB_PATH" && -r "$HOME_ALLOWED_SIGNERS" ]]; then
+    local match principals email
+    match=$(find_signer_line "$HOME_ALLOWED_SIGNERS" "$(pubkey_body "$PUB_PATH")")
+    email=$(git config --get user.email 2>/dev/null || true)
+    if [[ -z "$match" ]]; then
+      print_warning "This machine's key is not listed"
+    else
+      principals=${match#* }
+      if [[ -n "$email" ]] && ! principals_include "$principals" "$email"; then
+        print_warning "This machine's key is listed for $principals, not user.email ($email) - run gen-linux-git-signkey"
+      else
+        print_success "This machine's key is listed ($principals)"
+      fi
+    fi
+  fi
+
+  echo "\n${BOLD}Signing test${NC}"
+  if [[ -f "$KEY_PATH" ]]; then
+    sign_test
+  else
+    print_warning "skipped ($KEY_PATH is missing)"
+  fi
+}
+
+function usage() {
+  # <<'EOF' とクォートすることで、中の$や`をそのまま出力する
+  cat <<'EOF'
+gen-linux-git-signkey - set up a git commit signing key on Linux
+
+USAGE
+  gen-linux-git-signkey [option]
+
+OPTIONS
+  (none)        Create the key if it is missing, then register it everywhere.
+                Safe to run repeatedly - it converges on the same state.
+  --recreate    Move the current key aside (*.bak.<timestamp>) and build a new
+                one. Use this when the key may have leaked.
+  --status      Show the key, the git settings, the GitHub registration and
+                the result of a signing test.
+  --help        Show this help
+  --version     Show the version
+
+WHAT IT DOES
+
+  1. Creates a passphrase-less ed25519 key at ~/.ssh/id_git_sign, so signing
+     never stops to ask for input.
+  2. Writes user.signingkey into ~/.gitconfig.user.local with an absolute path
+     (and drops gpg.ssh.program: the standard ssh-keygen signs file keys).
+  3. Checks whether GitHub lists the key as a signing key. It never registers
+     the key itself; it prints the public key and where to add it.
+  4. Appends the public key to git/allowed_signers in the dotfiles repository
+     so `git log --show-signature` can verify it. Commit that yourself.
+  5. Signs a test payload to prove it works without a prompt.
+
+SIGNING ONLY
+
+  The key is not an authentication key. This machine fetches and pushes over
+  HTTPS with a fine-grained token limited to the repositories it works on, so
+  a leaked key can forge signatures but cannot touch any repository.
+
+SECURITY
+
+  The private key is a plain file. Any process running as this user can read
+  it, and a copy keeps working on other machines. That is why every machine
+  gets its own key: if one leaks, delete just that key from GitHub.
+EOF
+}
+
+# ---------------------------------------------------------------------------
+# 引数の振り分け
+# ---------------------------------------------------------------------------
+
+function main() {
+  local option="${1:-}"
+
+  case "$option" in
+    "")                   cmd_setup ;;
+    --recreate)           cmd_recreate ;;
+    --status|--check)     cmd_status ;;
+    -h|--help|help)       usage ;;
+    -v|--version)         echo "gen-linux-git-signkey $GEN_LINUX_GIT_SIGNKEY_VERSION" ;;
+    *)
+      print_error "Unknown option: $option"
+      echo ""
+      usage
+      exit 1
+      ;;
+  esac
+}
+
+main "$@"

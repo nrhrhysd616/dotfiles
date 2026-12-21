@@ -19,11 +19,20 @@
 #
 # @see https://github.com/gitleaks/gitleaks/blob/master/.pre-commit-hooks.yaml
 
+GITLEAKS=$(command -v gitleaks 2>/dev/null)
+
+# Ubuntuではgitleaksをmiseで入れている。miseのPATHは.zshrcのmise activateが
+# 通すため、.zshrcを読まない非対話のシェル(エージェントが使う bash -lc など)から
+# コミットすると見つからない。mise本体は/usr/binにあるので、そこから場所を引く
+if [ -z "$GITLEAKS" ] && command -v mise >/dev/null 2>&1; then
+  GITLEAKS=$(mise which gitleaks 2>/dev/null)
+fi
+
 # dotfilesを適用していない端末やgitleaks導入前の環境でコミットが一切
 # できなくなるのを避ける(フックを置いていない状態とふるまいを揃える)
-if ! command -v gitleaks >/dev/null 2>&1; then
+if [ -z "$GITLEAKS" ]; then
   echo 'pre-commit: gitleaks not found, skipping the secret scan' >&2
   exit 0
 fi
 
-exec gitleaks git --pre-commit --redact --staged --verbose --no-banner
+exec "$GITLEAKS" git --pre-commit --redact --staged --verbose --no-banner

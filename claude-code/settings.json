@@ -1,5 +1,7 @@
 {
   "$schema": "https://json.schemastore.org/claude-code-settings.json",
+  "syncClaudeAiSkills": false,
+  "syncClaudeAiPlugins": false,
   "permissions": {
     "allow": [
       "Bash(git add *)",
@@ -33,6 +35,7 @@
       "Read(**/*.pem)",
       "Read(**/id_rsa*)",
       "Read(**/id_ed25519*)",
+      "Read(**/id_git_sign)",
       "Bash(sudo rm *)",
       "Bash(git push --force *)",
       "Read(./secrets/**)"
@@ -45,13 +48,14 @@
     ],
     "defaultMode": "auto"
   },
+  "disableClaudeAiConnectors": true,
   "hooks": {
     "Notification": [
       {
         "hooks": [
           {
             "type": "command",
-            "command": "/Users/nrhrhysd616/.config/iterm2/cc-status"
+            "command": "[ -x ~/.config/iterm2/cc-status ] && ~/.config/iterm2/cc-status || true"
           }
         ]
       }
@@ -61,7 +65,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "/Users/nrhrhysd616/.config/iterm2/cc-status"
+            "command": "[ -x ~/.config/iterm2/cc-status ] && ~/.config/iterm2/cc-status || true"
           }
         ]
       }
@@ -71,7 +75,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "/Users/nrhrhysd616/.config/iterm2/cc-status"
+            "command": "[ -x ~/.config/iterm2/cc-status ] && ~/.config/iterm2/cc-status || true"
           }
         ]
       }
@@ -81,7 +85,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "/Users/nrhrhysd616/.config/iterm2/cc-status"
+            "command": "[ -x ~/.config/iterm2/cc-status ] && ~/.config/iterm2/cc-status || true"
           }
         ]
       }
@@ -91,7 +95,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "/Users/nrhrhysd616/.config/iterm2/cc-status"
+            "command": "[ -x ~/.config/iterm2/cc-status ] && ~/.config/iterm2/cc-status || true"
           }
         ]
       }
@@ -101,7 +105,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "/Users/nrhrhysd616/.config/iterm2/cc-status"
+            "command": "[ -x ~/.config/iterm2/cc-status ] && ~/.config/iterm2/cc-status || true"
           }
         ]
       },
@@ -121,7 +125,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "/Users/nrhrhysd616/.config/iterm2/cc-status"
+            "command": "[ -x ~/.config/iterm2/cc-status ] && ~/.config/iterm2/cc-status || true"
           }
         ]
       }
@@ -131,7 +135,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "/Users/nrhrhysd616/.config/iterm2/cc-status"
+            "command": "[ -x ~/.config/iterm2/cc-status ] && ~/.config/iterm2/cc-status || true"
           }
         ]
       }
@@ -141,7 +145,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "/Users/nrhrhysd616/.config/iterm2/cc-status"
+            "command": "[ -x ~/.config/iterm2/cc-status ] && ~/.config/iterm2/cc-status || true"
           }
         ]
       }
@@ -151,12 +155,13 @@
         "hooks": [
           {
             "type": "command",
-            "command": "/Users/nrhrhysd616/.config/iterm2/cc-status"
+            "command": "[ -x ~/.config/iterm2/cc-status ] && ~/.config/iterm2/cc-status || true"
           }
         ]
       }
     ]
   },
+  "enableArtifact": false,
   "statusLine": {
     "type": "command",
     "command": "~/.claude/statusline.sh"
@@ -164,21 +169,45 @@
   "enabledPlugins": {
     "claude-security@anthropic-plugin-directory": true
   },
-  "disableClaudeAiConnectors": true,
-  "syncClaudeAiSkills": false,
-  "syncClaudeAiPlugins": false,
-  "enableArtifact": false,
   "language": "japanese",
   "effortLevel": "high",
+  "modelSettings": {
+    "claude-opus-5-5": {
+      "effortLevel": "high",
+      "autoCompactWindow": 1000000
+    },
+    "claude-fable-5-2": {
+      "autoCompactWindow": 1000000
+    },
+    "claude-sonnet-5-5": {
+      "autoCompactWindow": 1000000
+    },
+    "claude-haiku-5-5": {
+      "autoCompactWindow": 1000000
+    },
+    "claude-fable-5-1": {
+      "autoCompactWindow": 1000000
+    },
+    "claude-sonnet-5": {
+      "autoCompactWindow": 1000000
+    },
+    "claude-opus-5": {
+      "autoCompactWindow": 1000000
+    },
+    "claude-fable-5": {
+      "autoCompactWindow": 1000000
+    },
+    "claude-opus-4-8": {
+      "autoCompactWindow": 1000000
+    },
+    "claude-opus-4-7": {
+      "autoCompactWindow": 1000000
+    }
+  },
   "plansDirectory": "./.claude/plans",
   "tui": "fullscreen",
   "theme": "dark-daltonized",
   "preferredNotifChannel": "iterm2_with_bell",
   "inputNeededNotifEnabled": true,
-  "agentPushNotifEnabled": true,
-  "modelSettings": {
-    "claude-opus-5-5": {
-      "effortLevel": "high"
-    }
-  }
+  "agentPushNotifEnabled": true
 }

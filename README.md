@@ -199,7 +199,7 @@ CIをプルリクエストだけに絞っているのは、pushでも走らせ�
 
 #### このマシンの全リポジトリで効く
 
-フックの実体は`git/hooks/pre-commit`で、`init-mac.zsh`が`~/.git-hooks`へ
+フックの実体は`git/hooks/pre-commit`で、`init-mac.zsh`・`init-ubuntu.zsh`が`~/.git-hooks`へ
 ディレクトリごとシンボリックリンクを張ります。`git/.gitconfig`の`core.hooksPath`が
 そこを指しているため、dotfilesに限らず**このマシンの全ローカルリポジトリ**で
 コミット前の検査が走ります。
@@ -222,7 +222,7 @@ git rev-parse --git-path hooks
 gitleaksが入っていない端末では、警告だけ出してコミットは通します。
 dotfilesを適用していないマシンでコミットが一切できなくなるのを避けるためです。
 
-**既存の端末では`init-mac.zsh`を再実行してください。** gitleaks本体のインストールと
+**既存の端末では`init-mac.zsh`（Ubuntuでは`init-ubuntu.zsh`）を再実行してください。** gitleaks本体のインストールと
 `~/.git-hooks`のリンクはそこで行われます。`git/.gitconfig`はシンボリックリンクなので
 pullした時点で`core.hooksPath`は効きますが、リンク先が無い間はフックが存在しない扱いになり、
 **警告も出ないまま検査だけが走らない状態**になります。次のコマンドで確認できます。
@@ -258,7 +258,8 @@ Fingerprint: example.txt:github-pat:1
 ### コーディングエージェントの設定共有
 
 Claude CodeとCodexに、同じルール・ナレッジ・スキルを全端末で共有させています。
-実体は`agents/`配下の1箇所だけで、`init-mac.zsh`が両エージェントの探索先へシンボリックリンクを張ります。
+実体は`agents/`配下の1箇所だけで、`init-mac.zsh`・`init-ubuntu.zsh`が両エージェントの探索先へシンボリックリンクを張ります
+（この処理は両スクリプトが共有する`init-common.zsh`にあります）。
 
 #### 3つの置き場
 
@@ -289,7 +290,7 @@ Claude CodeとCodexに、同じルール・ナレッジ・スキルを全端末�
 スキルは2つの層のものを1つの並びに混ぜるため、ディレクトリ全体ではなく**スキルごとに**
 `~/.claude/skills/<name>`と`~/.agents/skills/<name>`へリンクします。
 
-新しい端末では`init-mac.zsh`が`agent-knowledge-private`を`ghq get`しますが、
+新しい端末では初期化スクリプトが`agent-knowledge-private`を`ghq get`しますが、
 アクセスできない場合は警告を出して`private`層を空のままにし、初期化は続行します。
 
 #### private層の編集
@@ -638,3 +639,173 @@ Tailscaleの自動接続について:
 
   スクリーンショット**以外のショートカットをすべて削除**  
   「F1、F2などのキーを標準のファンクションキーとして利用」はオン
+
+## Ubuntu環境構築
+
+Ubuntu 26.04 LTSを、macOSからSSHで入って使う**コーディングエージェント用の開発環境**として整えます。
+ヘッドレスでの利用を想定しているので、エディタ・フォント・iTerm2のプロファイルなどGUIの設定は扱いません。
+
+### 構成
+
+`init-ubuntu.zsh`が初期化します。`init-mac.zsh`と共通の処理（mise・Java・Git・エージェント設定）は
+`init-common.zsh`にまとめてあり、両方のスクリプトがそれを読み込みます。
+
+パッケージは次の優先順で入れます。
+
+| 順 | 入れ方 | 対象 |
+| --- | --- | --- |
+| 1 | Ubuntuのarchive（apt） | zsh, git, jq, fzf, ripgrep, tmux, poppler-utils, ビルド依存, openssh-server, bubblewrap, socat など |
+| 2 | 開発元のaptリポジトリ | gh（archive版は古すぎる）, mise（extrepoで登録）, Docker Engine, ngrok, Stripe CLI |
+| 3 | mise | 言語ランタイム（macOSと共通）, ghq（archiveに無い）, gitleaks（archive版は古すぎる） |
+| 4 | 公式インストーラ | Claude Code, Codex CLI, AWS CLI v2（`~/.local`へユーザー単位）, AWS SAM CLI, SDKMAN |
+
+macOSとの主な違いは次のとおりです。
+
+| 項目 | macOS | Ubuntu |
+| --- | --- | --- |
+| コミット署名の鍵 | Secure Enclave（`gen-mac-git-signkey`） | ファイルのed25519鍵（`gen-linux-git-signkey`） |
+| GitHubとの通信 | SSH（署名と同じ鍵で認証） | HTTPS（fine-grained tokenで認証。SSHの認証鍵は置かない） |
+| `authorized_keys` | リポジトリの内容で上書き | 足りない鍵を追記するだけ（締め出しを防ぐため） |
+| sshdの設定 | `/etc/ssh/sshd_config`を置き換え | `/etc/ssh/sshd_config.d/10-dotfiles.conf`をドロップインで追加 |
+
+### 構築手順
+
+1. macOSから接続に使う公開鍵を、Ubuntuに登録する
+
+    `init-ubuntu.zsh`はパスワード認証を止めるため、先に鍵でログインできるようにしておく。
+    リポジトリの`ssh/authorized_keys`には複数の端末で共有している鍵が入っているが、
+    接続元のmacOSがそれを持っているとは限らない。
+    この端末に登録された鍵がリポジトリの一覧にあるものだけの間は、スクリプトはsshdの変更を見送る
+
+    ```zsh
+    # macOSで実行
+    ssh-copy-id <user>@<ubuntu-host>
+    ```
+
+2. SSHで入り、zshを入れてからリポジトリをHTTPSでcloneし、初期化スクリプトを実行する
+
+    ```zsh
+    sudo apt install -y zsh git
+    git clone https://github.com/nrhrhysd616/dotfiles.git
+    zsh dotfiles/init-ubuntu.zsh
+    ```
+
+    一般ユーザーで実行する（rootで実行すると中断する）。sudoのパスワードは最初に一度だけ聞かれる。
+    sshdの設定を反映したら、**今のセッションを閉じずに**、別の端末から新しくログインできることを確かめる
+
+3. fine-grained tokenを作ってghに渡す
+
+    後述の[GitHubとの通信（fine-grained token）](#githubとの通信fine-grained-token)を参照
+
+4. `.gitconfig.user.local`を編集する（macOSの手順4と同じ）
+
+    `user.signingkey`は`gen-linux-git-signkey`が、GitHubとの通信に使う`credential.helper`は
+    `init-ubuntu.zsh`が書き込む（手で設定しない）
+
+5. `init-ubuntu.zsh`をもう一度実行する
+
+    手順3のトークンで`agent-knowledge-private`を取得し、手順4のメールアドレスで
+    署名鍵を`git/allowed_signers`へ追記する。追記された差分はcommitしてpushする
+
+6. 署名鍵をGitHubに**Signing Key**として登録する
+
+    `gen-linux-git-signkey`が公開鍵と登録先を表示する。
+    後述の[コミット署名（ed25519）](#コミット署名ed25519)を参照
+
+7. 一度ログアウトしてログインし直す
+
+    ログインシェル（zsh）とdockerグループへの追加は、ログインし直すまで反映されない
+
+8. Claude Codeのサンドボックスが動くことを確かめる
+
+    Claude Codeを起動して`/sandbox`を開き、依存関係のタブでエラーが出ないことを確認する。
+    Ubuntuは非特権ユーザーの名前空間作成をAppArmorで制限しているが、bubblewrap用のプロファイルが
+    標準で入っているため、通常は追加の設定は要らない。
+    AppArmorのエラーが出た場合は[公式の対処](https://code.claude.com/docs/en/sandbox-troubleshooting)に従う
+
+9. AWS CLIの認証設定（macOSの手順9と同じ）
+
+### GitHubとの通信（fine-grained token）
+
+UbuntuからのfetchとpushはHTTPSで行い、認証には**対象のリポジトリと権限を絞ったfine-grained token**を使います。
+SSHの認証鍵を置かないのは、端末の中で動くエージェントに、GitHub上で何でもできる状態を渡さないためです。
+
+トークンは[設定画面](https://github.com/settings/personal-access-tokens/new)で作ります。
+
+- Repository access: **Only select repositories** で、この端末で触るリポジトリだけを選ぶ
+  - `dotfiles`（`git/allowed_signers`の追記をpushするため）
+  - `agent-knowledge-private`（private層のナレッジ）
+  - エージェントに作業させるリポジトリ
+- Repository permissions: 作業に要るものだけを付ける。目安は次のとおり
+  - Contents: Read and write
+  - Pull requests: Read and write
+  - Issues: Read and write（`create-tasks`スキルを使う場合）
+  - Workflows: Read and write（GitHub Actionsの定義を編集させる場合）
+- 有効期限を設定し、切れたら作り直して同じ手順で渡し直す
+
+ghにトークンを渡します。貼り付けたあと`Ctrl-D`で入力を終えます。
+
+```zsh
+gh auth login -h github.com --with-token
+gh auth status
+```
+
+`init-ubuntu.zsh`が`~/.gitconfig.user.local`へ`credential.https://github.com.helper`を書き込み、
+gitはghに渡したトークンで認証します（`gh auth setup-git`と同じ設定です。
+`gh auth setup-git`自体は`~/.gitconfig`を書き換え、それがこのリポジトリへのリンクのため使っていません）。
+
+- **トークンは端末上のファイルに平文で保存される**
+
+  キーリングの無いヘッドレス環境では、ghはトークンを`~/.config/gh/hosts.yml`に保存します。
+  この端末で動くエージェントは読めるので、権限を絞ることがそのまま被害の上限になります
+
+- **ブランチ保護の確認フックについて**
+
+  Claude Codeの起動時に`github-protection-check.zsh`がrulesetを確認します。
+  トークンの権限でrulesetを読めないと「確認できませんでした」と警告が出ます。
+  その場合も、保護されていない前提で動くよう`additionalContext`で指示されます
+
+### コミット署名（ed25519）
+
+署名には、端末ごとに作るパスフレーズ無しのed25519鍵（`~/.ssh/id_git_sign`）を使います。
+macOSと鍵のパスとgitconfigの構造は同じで、違うのは鍵の置き場所と、**署名専用**である点です。
+
+| 要素 | 役割 |
+| --- | --- |
+| `bin/gen-linux-git-signkey` | 鍵の生成、gitconfigへの反映、GitHubへの登録状況の確認、状態確認 |
+| `git/allowed_signers` | 全端末の公開鍵を集めた署名者リスト（macOSと共有） |
+| `~/.ssh/id_git_sign` | 秘密鍵そのもの（ファイル） |
+
+- **GitHubへの登録は手作業で行う**
+
+  トークンにSSH鍵を書き込む権限を持たせないため、`gen-linux-git-signkey`は登録を行いません。
+  表示された公開鍵を[SSH鍵の追加画面](https://github.com/settings/ssh/new)で
+  **Key type: Signing Key**として登録します。Authentication Keyとしては登録しません
+
+- **状態を確認する**
+
+  ```zsh
+  gen-linux-git-signkey --status
+  ```
+
+- **鍵を作り直す**
+
+  ```zsh
+  gen-linux-git-signkey --recreate
+  ```
+
+  古い鍵は`*.bak.<timestamp>`として残ります。漏えいを疑って作り直す場合は、
+  GitHubから古い鍵を削除します（その鍵で署名したコミットは`Unverified`になります）
+
+- **セキュリティ上の前提**
+
+  秘密鍵はただのファイルなので、この端末で同じユーザーとして動くプロセスなら読めます。
+  Claude Codeの`deny`に`Read(**/id_git_sign)`を入れてありますが、シェル経由の読み取りまでは防げません。
+  漏れても署名を偽造されるだけで、リポジトリへの書き込みはできません（認証鍵として登録しないため）
+
+### Dockerについて
+
+`init-ubuntu.zsh`は、sudo無しでdockerを使えるよう、ユーザーを`docker`グループへ追加します。
+**`docker`グループはroot相当の権限**を持つため、この端末で動くエージェントは事実上rootで操作できます。
+エージェント用の使い捨てに近い端末という前提での選択です。避けたい場合は
+[rootlessモード](https://docs.docker.com/engine/security/rootless/)への切り替えを検討してください。
