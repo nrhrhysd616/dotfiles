@@ -17,3 +17,5 @@
 norihiro.hayashida@geekstation.co.jp ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOIjzAB8PSCg1ptj7tMfIZdJNT7IJhNlhSuNnvfFpyTy
 # nrhrhysd616-Mac-mini-2025 (Secure Enclave)
 norihiro.hayashida@geekstation.co.jp sk-ecdsa-sha2-nistp256@openssh.com AAAAInNrLWVjZHNhLXNoYTItbmlzdHAyNTZAb3BlbnNzaC5jb20AAAAIbmlzdHAyNTYAAABBBMohWDwMAAg48iI0lbHOmUkIJM/2JUE8b+GBI6N5Hft/0HF1qNZjyC1kH1QZAl7nnCvLadZ2XiOkQZ/Ef++WdrcAAAAEc3NoOg==
+# AI-nrhrhysd616-MacBookPro-2020 (ed25519)
+norihiro.hayashida@geekstation.co.jp ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIMCsgucvNxabj3nhcq66GGh1ffZ28egtuJ46N5tbxu/M
