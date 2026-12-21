@@ -119,6 +119,9 @@ APT_PACKAGES=(
   # シェル・基本ツール
   zsh git curl ca-certificates gnupg
   jq fzf ripgrep tmux less zip unzip
+  # エディタ。標準のviはvim-tinyで、vi互換モードのため矢印キーやBackspaceが効かない。
+  # vimを入れるとupdate-alternativesでviもvimに切り替わる
+  vim
   # PDFユーティリティ (pdftotext, pdftoppm, pdfimages など)
   poppler-utils
   # AWS CLIの実行に要る（公式の要件）
