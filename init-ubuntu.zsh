@@ -371,9 +371,10 @@ while IFS= read -r line; do
 done < $SCRIPT_DIR/ssh/authorized_keys
 
 # sshd configuration
-# リポジトリの一覧にある鍵(iPhoneの鍵)はmacOSからの接続には使えない。
-# それ以外の鍵、つまりssh-copy-idでこの端末に登録した鍵が1つも無いまま
-# パスワード認証を止めると、macOSから締め出されるので、sshdの変更を見送る
+# リポジトリの一覧にある鍵は複数の端末で共有している鍵で、接続元の端末が
+# それを持っているとは限らない。それ以外の鍵、つまりssh-copy-idでこの端末に
+# 登録した鍵が1つも無いままパスワード認証を止めると、共有の鍵を持たない端末から
+# 締め出されるので、sshdの変更を見送る
 REPO_KEY_BODIES=$(grep -vE '^[[:space:]]*(#|$)' $SCRIPT_DIR/ssh/authorized_keys | awk '{ print $1 " " $2 }')
 OWN_KEY_COUNT=$(grep -vE '^[[:space:]]*(#|$)' $AUTHORIZED_KEYS | awk '{ print $1 " " $2 }' \
   | grep -cvxF -- "$REPO_KEY_BODIES")
