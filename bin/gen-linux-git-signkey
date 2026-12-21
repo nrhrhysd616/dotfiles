@@ -109,6 +109,30 @@ function pubkey_body() {
   awk '{ print $1 " " $2 }' "$1"
 }
 
+# 署名者リストから、指定した鍵の行を探す。
+# 行は「principals [options] 種別 本体 [コメント]」の形で、principalsはカンマ区切り。
+# 鍵本体だけで照合するとメールアドレスの食い違いを見逃すので、principalsも返して呼び出し側で確かめる
+# @param file 署名者リストのパス
+# @param body 公開鍵の「種別＋本体」
+# @stdout "行番号 principals"（見つからなければ何も出さない）
+function find_signer_line() {
+  awk -v body="$2" '
+    /^[[:space:]]*(#|$)/ { next }
+    index($0 " ", " " body " ") > 0 { print NR " " $1; exit }
+  ' "$1"
+}
+
+# principals(カンマ区切り)にメールアドレスが含まれるか
+# @param principals 署名者リストの第1欄
+# @param email user.email
+function principals_include() {
+  local p
+  for p in ${(s:,:)1}; do
+    [[ "$p" == "$2" ]] && return 0
+  done
+  return 1
+}
+
 # この端末を識別する名前。GitHub上の鍵のタイトルと署名者リストのコメントに使う
 function machine_name() {
   echo "${HOST%%.*}"
@@ -226,11 +250,32 @@ function update_allowed_signers() {
     return 0
   fi
 
-  local body
+  local body match lineno principals
   body=$(pubkey_body "$PUB_PATH")
+  [[ -f "$REPO_ALLOWED_SIGNERS" ]] && match=$(find_signer_line "$REPO_ALLOWED_SIGNERS" "$body")
 
-  if [[ -f "$REPO_ALLOWED_SIGNERS" ]] && grep -qF -- "$body" "$REPO_ALLOWED_SIGNERS"; then
-    print_success "This machine's key is already in $REPO_ALLOWED_SIGNERS"
+  if [[ -n "$match" ]]; then
+    lineno=${match%% *}
+    principals=${match#* }
+    if principals_include "$principals" "$email"; then
+      print_success "This machine's key is already in $REPO_ALLOWED_SIGNERS"
+    else
+      # 鍵はあるがuser.emailが無い（打ち間違えた・変えた）と、git log --show-signature
+      # の検証が通らない。古いアドレスは、それで署名した過去のコミットを検証するために
+      # 残し、principalsに今のアドレスを書き足す（git/allowed_signersの古い行を消さないのと同じ理由）
+      local tmp
+      tmp=$(mktemp) || die "mktemp failed"
+      awk -v n="$lineno" -v e="$email" \
+        'NR == n { $0 = $1 "," e substr($0, length($1) + 1) } { print }' \
+        "$REPO_ALLOWED_SIGNERS" > "$tmp" \
+        && cat "$tmp" > "$REPO_ALLOWED_SIGNERS" \
+        || { rm -f "$tmp"; die "failed to update $REPO_ALLOWED_SIGNERS"; }
+      rm -f "$tmp"
+      print_warning "This machine's key was listed for $principals, not $email"
+      print_success "Added $email to line $lineno of $REPO_ALLOWED_SIGNERS"
+      print_info "If $principals was a typo, remove it from that line by hand"
+      print_warning "Commit and push it so your other machines can verify these signatures"
+    fi
   else
     # 末尾に改行が無いファイルへ追記すると行が繋がってしまう。
     # コマンド置換は末尾の改行を落とすので、$(tail -c1)が空なら改行済みと分かる
@@ -387,10 +432,18 @@ function cmd_status() {
     print_warning "$HOME_ALLOWED_SIGNERS is missing"
   fi
   if [[ -f "$PUB_PATH" && -r "$HOME_ALLOWED_SIGNERS" ]]; then
-    if grep -qF -- "$(pubkey_body "$PUB_PATH")" "$HOME_ALLOWED_SIGNERS"; then
-      print_success "This machine's key is listed"
-    else
+    local match principals email
+    match=$(find_signer_line "$HOME_ALLOWED_SIGNERS" "$(pubkey_body "$PUB_PATH")")
+    email=$(git config --get user.email 2>/dev/null || true)
+    if [[ -z "$match" ]]; then
       print_warning "This machine's key is not listed"
+    else
+      principals=${match#* }
+      if [[ -n "$email" ]] && ! principals_include "$principals" "$email"; then
+        print_warning "This machine's key is listed for $principals, not user.email ($email) - run gen-linux-git-signkey"
+      else
+        print_success "This machine's key is listed ($principals)"
+      fi
     fi
   fi
 
