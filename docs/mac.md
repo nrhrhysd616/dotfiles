@@ -13,9 +13,9 @@
 2. 以下のZshコマンドを順番に実行
 
     ```zsh
-    $git clone git@github.com:nrhrhysd616/dotfiles.git
-    $chmod 744 dotfiles/init-mac.zsh
-    $zsh dotfiles/init-mac.zsh
+    git clone git@github.com:nrhrhysd616/dotfiles.git
+    chmod 744 dotfiles/init-mac.zsh
+    zsh dotfiles/init-mac.zsh
     ```
 
 3. iTerm2の設定を反映

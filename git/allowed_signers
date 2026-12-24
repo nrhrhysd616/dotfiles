@@ -3,9 +3,9 @@
 # (.gitconfigのgpg.ssh.allowedSignersFileが~/.ssh/allowed_signersを指し、
 #  そこからこのファイルへシンボリックリンクを張っている)
 #
-# Secure Enclaveの秘密鍵は端末の外に出せないため、鍵は端末ごとに別になる。
-# 新しい端末をセットアップすると gen-mac-git-signkey がその端末の公開鍵を
-# ここへ追記するので、commitしてpushすること。そうすると他の端末でも
+# 鍵は端末ごとに別になる（macOSはSecure Enclave、Ubuntuはファイルのed25519鍵）。
+# 新しい端末をセットアップすると gen-mac-git-signkey・gen-linux-git-signkey が
+# その端末の公開鍵をここへ追記するので、commitしてpushすること。そうすると他の端末でも
 # その端末が作った署名を検証できるようになる
 #
 # 古い鍵の行は消さないこと。その鍵で署名した過去のコミットが検証できなくなる
