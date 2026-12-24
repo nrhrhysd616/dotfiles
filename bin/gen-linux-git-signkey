@@ -350,7 +350,12 @@ function cmd_setup() {
   update_allowed_signers
 
   echo "\n${BOLD}Signing test${NC}"
-  sign_test
+  # 署名できなければ終了コードで伝える（init-ubuntu.zshがこれを見て警告を出す）
+  if ! sign_test; then
+    echo ""
+    print_error "Setup finished, but signing does not work yet"
+    return 1
+  fi
 
   echo ""
   print_success "Done"
@@ -372,13 +377,15 @@ function cmd_recreate() {
   done
 
   echo ""
-  cmd_setup
+  local setup_status=0
+  cmd_setup || setup_status=$?
 
   echo ""
   print_warning "The old key is still registered on GitHub and listed in git/allowed_signers"
   print_info "Keep them so past commits stay Verified - unless the old key leaked:"
   print_info "then delete it from GitHub. Its commits become Unverified, which is the point."
   print_info "GitHub keys: https://github.com/settings/keys"
+  return $setup_status
 }
 
 function cmd_status() {
