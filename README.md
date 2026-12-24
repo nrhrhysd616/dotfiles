@@ -816,27 +816,58 @@ macOSと鍵のパスとgitconfigの構造は同じで、違うのは鍵の置き
 **自分が作成してラベル`claude`を付けたIssue**をClaude Codeに実装させて、ドラフトPRを作るコマンドです。
 systemdのuserタイマーで動くため、Linux（この端末）専用です。
 
-#### 処理の流れ
+Issueを**Claude Codeのセッション**として扱います。確認したいことがあると、推測で実装せずにIssueへ質問をコメントして止まり、
+コメントで答えると同じセッションの続きから再開します。答えが足りなければ、また質問が来ます。
 
-```text
-Issueにラベル claude を付ける（GitHub上で手作業）
-  │
-  ▼ 5分おきにタイマーが起動（前回の実行中なら何もしない）
-ghq管理下のリポジトリを順に見て、対象のIssueを古い順に1件選ぶ
-  │
-  ▼ ラベルを外して着手を確定（外せなければスキップ。二重実行を防ぐため）
-Issueに「着手しました」とコメント
-  │
-  ▼ origin/develop（無ければデフォルトブランチ）から
-  │ ブランチ claude/issue-<番号> の worktree を作る
-claude -p にIssueのタイトルと本文を渡して実装させる（制限時間60分）
-  │
-  ├─ コミットあり → push → ドラフトPRを作成 → IssueにPRのURLをコメント
-  ├─ コミットなし → 「変更は行いませんでした」とClaudeの説明をコメント
-  └─ 失敗         → 理由とログの場所をコメント
+#### Issueの状態
+
+```mermaid
+stateDiagram-v2
+    state "実行" as running
+    state "回答待ち" as waiting
+    state "完了" as done
+    state "中止" as cancelled
+    [*] --> running: ラベル claude を付ける
+    running --> waiting: 確認事項がある（質問をコメントし、ラベル claude-waiting を付ける）
+    running --> done: 実装した（push してドラフトPRを作る）
+    running --> done: 変更なし（Claudeの説明をコメント）
+    running --> done: 失敗（理由とログの場所をコメント）
+    waiting --> running: Issueにコメントする（同じセッションを再開）
+    waiting --> running: ラベル claude を付け直す（最初からやり直す）
+    waiting --> cancelled: ラベル claude-waiting を外す / Issueを閉じる
+    done --> [*]
+    cancelled --> [*]
 ```
 
-どの結果でもラベルは外れたままになります。**やり直すときはラベルを付け直します。**
+- 実行を始めるとラベル`claude`を外します（同じIssueを二重に実行しないため）
+- 作業はIssueごとのworktree（ブランチ`claude/issue-<番号>`、`origin/develop`か、無ければデフォルトブランチから作る）で行います。
+  回答待ちの間はworktreeとClaude Codeのセッションを残し、完了・中止で片付けます
+- 完了したあとでやり直すときも、ラベル`claude`を付け直します
+
+#### 1回の実行（5分おき）
+
+```mermaid
+flowchart TD
+    A[タイマーが起動] --> B{前回の実行が動いている}
+    B -- はい --> Z[何もしない]
+    B -- いいえ --> C[回答待ちのIssueを順に見る]
+    C --> D{Issueが閉じた / claude-waiting が外れた}
+    D -- はい --> E[中止して片付ける]
+    D -- いいえ --> F{質問より後に自分のコメントがある}
+    F -- はい --> G[claude-waiting を外して再開]
+    F -- いいえ --> H[そのまま待つ]
+    E & G & H --> I[ラベル claude の付いたIssueを古い順に見て、最初から実行する]
+```
+
+回答待ちの再開と新しい実行を合わせて、1回に`MAX_ISSUES_PER_RUN`件（既定1件）まで処理します。
+
+#### 質問への答え方
+
+- **1つのコメントにまとめて答えます。** 質問より後に付いた最初のコメントで再開するため、
+  分けて書くと2つ目以降は次の質問の後回しになります
+- 答えた内容はClaude Codeのセッションにそのまま渡ります。セッションを再開できないとき（Claude Codeの履歴が消えたなど）は、
+  Issueの本文とやり取りをすべて渡して新しいセッションで続けます
+- 指示として読むのは**Issueの本文と自分のコメントだけ**です。他人のコメントは読みません
 
 #### 準備
 
@@ -844,9 +875,62 @@ claude -p にIssueのタイトルと本文を渡して実装させる（制限�
    （[GitHubとの通信（fine-grained token）](#githubとの通信fine-grained-token)）
    - Contents: Read and write（pushするため）
    - Pull requests: Read and write（PRを作るため）
-   - Issues: Read and write（ラベルを外し、コメントするため）
+   - Issues: Read and write（ラベルを付け外しし、コメントするため）
 2. 対象のリポジトリを`ghq get`でcloneしておく（既定ではghqの管理下だけを探す。`REPO_ROOT`で変えられる）
 3. Claude Codeにログインし、`git config user.name`・`user.email`が設定されていることを確かめる
+4. 質問やPRの通知を受け取るなら、GitHub Appを用意する（次の節）
+
+#### 通知を受け取る（GitHub App）
+
+gh に渡したトークンで書き込むと、コメントもPRも**自分の操作**になり、自分には通知されません。
+またGitHub Mobileのプッシュ通知は、メンション・アサイン・レビュー依頼・デプロイ承認依頼に限られます。
+
+そこで、自分用のGitHub Appを作って`APP_CLIENT_ID`を設定すると、コメント・ラベル・PRの作成を**Appのボットの名義**で行います。
+質問・PR作成・失敗のコメントで自分を`@`メンションし、PRでは自分にレビューを依頼するため、GitHub Mobileに通知が届きます。
+PRがボットの名義になるので、自分でApproveもできます。
+
+```mermaid
+sequenceDiagram
+    participant R as linux-issue-runner
+    participant G as GitHub
+    participant M as GitHub Mobile
+    R->>R: 秘密鍵でJWTを作る（10分有効）
+    R->>G: リポジトリのinstallationを調べ、インストールトークンを発行（1時間有効）
+    R->>G: ボットの名義で質問をコメント（@自分）
+    G-->>M: メンションの通知
+    Note over R,G: Issueの読み取りとgit pushは、今までどおり gh の自分のトークンで行う
+```
+
+1. [GitHub Appの作成画面](https://github.com/settings/apps/new)で、次のとおりAppを作る
+   - GitHub App name: 任意（ボットの名前になる）
+   - Homepage URL: 任意（このリポジトリのURLなど）
+   - Webhook: **Active のチェックを外す**（使わない）
+   - Repository permissions: **Issues** と **Pull requests** を Read and write（Metadata は自動で Read-only になる）。
+     Contents は付けない（pushは自分のトークンで行う）
+   - Where can this GitHub App be installed?: Only on this account
+2. 作成後の画面で **Client ID** を控え、**Generate a private key** で秘密鍵（`.pem`）をダウンロードする
+3. 左の **Install App** から自分のアカウントへインストールし、runnerに扱わせるリポジトリだけを選ぶ
+4. 秘密鍵をUbuntuへ置き、設定ファイルにClient IDを書く
+
+    ```zsh
+    # macOSで実行
+    scp ~/Downloads/<app-name>.*.private-key.pem <user>@<ubuntu-host>:.config/linux-issue-runner/app.pem
+
+    # Ubuntuで実行
+    chmod 600 ~/.config/linux-issue-runner/app.pem
+    echo 'APP_CLIENT_ID="<Client ID>"' >> ~/.config/linux-issue-runner/config
+    linux-issue-runner status   # 「書き込みの名義」に GitHub App: <app-name>[bot] と出れば完了
+    ```
+
+    ダウンロードした秘密鍵はmacOSから消しておく
+5. GitHub Mobileの通知設定で、**Direct mentions** と **Review requests** を有効にする
+
+補足:
+
+- Appをインストールしていないリポジトリや、秘密鍵を読めないときは、自分の名義で書き込みます（通知は届きません）
+- 秘密鍵は、同じユーザーで動く`claude -p`からも読めます（ghのトークンと同じ）。Claude Codeの`deny`の`Read(**/*.pem)`で
+  Readツールからは読めませんが、シェル経由の読み取りまでは防げません。漏れたときの被害の上限は、
+  インストール先のリポジトリでのIssueとPRへの書き込みです。疑わしいときはAppの設定画面で鍵を削除し、作り直します
 
 #### インストールと確認
 
@@ -856,7 +940,7 @@ claude -p にIssueのタイトルと本文を渡して実装させる（制限�
 ```zsh
 linux-issue-runner install         # 設定ファイルとsystemdのユニットを作り、タイマーを有効にする
 linux-issue-runner run --dry-run   # 対象になるIssueを表示するだけ（何も変更しない）
-linux-issue-runner status          # タイマーの状態と直近10件の実行履歴
+linux-issue-runner status          # タイマーの状態、書き込みの名義、回答待ちのIssue、直近10件の実行履歴
 linux-issue-runner run             # 定期実行を待たずに1回だけ実行する
 ```
 
@@ -876,12 +960,15 @@ systemctl --user disable --now linux-issue-runner.timer
 | 変数 | 既定値 | 説明 |
 | --- | --- | --- |
 | `LABEL` | `claude` | 対象にするIssueのラベル |
+| `WAITING_LABEL` | `claude-waiting` | 回答を待っている間に付けるラベル。リポジトリに無ければ作る |
 | `REPO_ROOT` | 空 | リポジトリを探すフォルダ。空ならghqの管理下 |
 | `PREFERRED_BASE` | `develop` | PRの向き先。このブランチが無ければデフォルトブランチ |
 | `BRANCH_PREFIX` | `claude/issue-` | 作業ブランチ名の前に付ける文字列 |
-| `MAX_ISSUES_PER_RUN` | `1` | 1回の実行で処理するIssueの数 |
-| `TIMEOUT_MINUTES` | `60` | Issue 1件あたりの制限時間（分） |
+| `MAX_ISSUES_PER_RUN` | `1` | 1回の実行で処理するIssueの数（新しい実行と再開の合計） |
+| `TIMEOUT_MINUTES` | `60` | Claude Code 1回の実行の制限時間（分） |
 | `CLAUDE_ARGS` | `(--permission-mode auto --permission-prompts none)` | `claude -p`に渡すオプション |
+| `APP_CLIENT_ID` | 空 | GitHub AppのClient ID。空なら自分の名義で書き込む |
+| `APP_PRIVATE_KEY` | `~/.config/linux-issue-runner/app.pem` | GitHub Appの秘密鍵 |
 
 設定ファイルと状態の置き場は、環境変数`LINUX_ISSUE_RUNNER_CONFIG`・`LINUX_ISSUE_RUNNER_STATE`で変えられます。
 
@@ -890,16 +977,20 @@ systemctl --user disable --now linux-issue-runner.timer
 | パス | 中身 |
 | --- | --- |
 | `~/.config/linux-issue-runner/config` | 設定 |
+| `~/.config/linux-issue-runner/app.pem` | GitHub Appの秘密鍵（使う場合） |
 | `~/.config/systemd/user/linux-issue-runner.{service,timer}` | `install`が書き出すユニット |
 | `~/.local/state/linux-issue-runner/runs.jsonl` | 実行履歴（`status`が表示する） |
-| `~/.local/state/linux-issue-runner/logs/` | Issueごとのログと、Claude Codeの出力（JSON） |
-| `~/.local/state/linux-issue-runner/worktrees/` | 作業中のworktree（終われば消える） |
+| `~/.local/state/linux-issue-runner/logs/` | 実行ごとのログと、Claude Codeの出力（JSON） |
+| `~/.local/state/linux-issue-runner/worktrees/` | 作業中・回答待ちのworktree（完了・中止で消える） |
+| `~/.local/state/linux-issue-runner/sessions/` | 回答待ちのIssueごとの状態（ブランチ、worktree、Claude CodeのセッションID、質問した時刻） |
 
 タイマーから起動したときの標準出力は`journalctl --user -u linux-issue-runner.service`で見られます。
 
 補足:
 
-- **Issueの本文はそのままClaude Codeへの指示になります。** 他人が書いたIssueを対象にすると、
-  その人がこの端末のエージェントを操作できてしまうため、トークンの持ち主が作成したIssueだけを対象にしています
+- **Issueの本文と自分のコメントはそのままClaude Codeへの指示になります。** 他人が書いたものを読むと、
+  その人がこの端末のエージェントを操作できてしまうため、トークンの持ち主が作成したIssueと、そのIssueへの自分のコメントだけを読みます
+- runnerのコメントは、末尾の隠しコメント`<!-- linux-issue-runner -->`（Appを使うときはボットの名義）で自分のコメントと区別します
 - 権限の確認はauto modeの自動判定に任せ、判定で止まった操作は人に聞かずに拒否されます（`--permission-prompts none`）
-- pushに失敗したときは、作業内容をこの端末のローカルブランチに残します。PRの作成に失敗したときは、ブランチはpush済みです
+- pushに失敗したときは、作業内容をこの端末のローカルブランチに残します。PRの作成に失敗したときは、ブランチはpush済みです。
+  回答待ちのあとで失敗したときも、それまでのコミットがあればローカルブランチに残します
