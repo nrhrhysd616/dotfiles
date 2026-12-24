@@ -38,6 +38,8 @@ PREFERRED_BASE="develop"       # このブランチがあれば PR の向き先�
 BRANCH_PREFIX="claude/issue-"
 MAX_ISSUES_PER_RUN=1           # 1 回の実行で処理する Issue の上限(開始と再開の合計)
 TIMEOUT_MINUTES=60             # Claude Code 1 回の実行の制限時間
+# Claude Code のモデル。空なら Claude Code の既定。CLAUDE_ARGS を上書きしても消えないよう、別に持つ
+MODEL="claude-opus-5-6"
 CLAUDE_ARGS=(--permission-mode auto --permission-prompts none)
 # GitHub App の Client ID と秘密鍵。設定すると、App をインストールしたリポジトリでは
 # GitHub の操作(読み取り・コメント・ラベル・push・PR)をすべて App で行い、自分を @メンションして
@@ -377,12 +379,13 @@ EOF
 # 戻り値: 0=成功、124=制限時間を超えた、それ以外=失敗
 run_claude() { # prompt logf [session_id]
   local prompt="$1" logf="$2" sid="${3:-}" out rc=0
-  local -a resume=()
+  local -a resume=() model=()
   [[ -n "$sid" ]] && resume=(--resume "$sid")
+  [[ -n "$MODEL" ]] && model=(--model "$MODEL")
   out="${logf%.log}-$(date +%H%M%S).json"
 
   log "Claude Code を実行: $WT ${sid:+(セッション $sid を再開)}" >>"$logf"
-  (cd "$WT" && timeout "${TIMEOUT_MINUTES}m" claude -p "$prompt" ${resume[@]+"${resume[@]}"} "${CLAUDE_ARGS[@]}" \
+  (cd "$WT" && timeout "${TIMEOUT_MINUTES}m" claude -p "$prompt" ${resume[@]+"${resume[@]}"} ${model[@]+"${model[@]}"} "${CLAUDE_ARGS[@]}" \
     --output-format json --json-schema "$RESULT_SCHEMA" </dev/null) >"$out" 2>>"$logf" || rc=$?
 
   # structured_output が無いとき(エラーや回答の拒否)は失敗として扱う
@@ -805,6 +808,9 @@ cmd_install() {
 # 1 回の実行で処理する Issue の数と、Claude Code 1 回の実行の制限時間(分)
 #MAX_ISSUES_PER_RUN=1
 #TIMEOUT_MINUTES=60
+
+# Claude Code のモデル。空にすると Claude Code の既定のモデルを使う
+#MODEL="claude-opus-5-6"
 
 # Claude Code に渡すオプション
 #CLAUDE_ARGS=(--permission-mode auto --permission-prompts none)

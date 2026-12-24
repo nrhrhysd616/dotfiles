@@ -395,6 +395,7 @@ systemctl --user disable --now linux-issue-runner.timer
 | `BRANCH_PREFIX` | `claude/issue-` | 作業ブランチ名の前に付ける文字列 |
 | `MAX_ISSUES_PER_RUN` | `1` | 1回の実行で処理するIssueの数（新しい実行と再開の合計） |
 | `TIMEOUT_MINUTES` | `60` | Claude Code 1回の実行の制限時間（分） |
+| `MODEL` | `claude-opus-5-6` | Claude Codeのモデル。空ならClaude Codeの既定のモデル |
 | `CLAUDE_ARGS` | `(--permission-mode auto --permission-prompts none)` | `claude -p`に渡すオプション |
 | `APP_CLIENT_ID` | 空 | GitHub AppのClient ID。空ならghに渡した自分のトークンで操作する |
 | `APP_PRIVATE_KEY` | `~/.config/linux-issue-runner/app.pem` | GitHub Appの秘密鍵 |
