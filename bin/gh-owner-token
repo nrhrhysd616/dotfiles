@@ -1,0 +1,136 @@
+#!/usr/bin/env bash
+#
+# gh-owner-token
+# gh のラッパー。操作するリポジトリの持ち主(ユーザーか org)を判定し、
+# その持ち主用の fine-grained token があれば GH_TOKEN に入れてから本物の gh を呼ぶ。
+#
+# fine-grained token が届く持ち主は 1 つだけなので、自分のリポジトリと org のリポジトリを
+# 同じ端末で扱うには持ち主ごとにトークンを使い分ける必要がある。
+# ~/.local/bin/gh という名前でリンクし、本物の gh より先に PATH で見つかるようにする。
+# git も credential helper(gh auth git-credential)経由でこのラッパーを通る。
+#
+# トークンの置き場: ~/.config/gh-owner-tokens/<owner>(持ち主の名前は小文字、パーミッションは 600)
+#   ファイルが無い持ち主は、gh に保存してある既定のトークンのまま動く。
+#   GH_TOKEN か GITHUB_TOKEN が既に設定されていれば、何もせずそれを使う。
+
+set -uo pipefail
+
+TOKENS_DIR="${GH_OWNER_TOKENS_DIR:-$HOME/.config/gh-owner-tokens}"
+
+# 自分以外で PATH 上にある gh を探す(自分自身を呼び続けないため)
+real_gh() {
+  local self dir candidate
+  self="$(readlink -f "${BASH_SOURCE[0]}")"
+  IFS=: read -ra dirs <<<"$PATH"
+  for dir in "${dirs[@]}"; do
+    candidate="${dir:-.}/gh"
+    [[ -x "$candidate" && ! -d "$candidate" ]] || continue
+    [[ "$(readlink -f "$candidate")" == "$self" ]] && continue
+    printf '%s\n' "$candidate"
+    return 0
+  done
+  return 1
+}
+
+# github.com の URL・"owner/repo"・"HOST/owner/repo" から owner を取り出す
+# (linux-issue-runner の repo_slug と同じ形を受け付ける)
+owner_of_repo() {
+  local s="${1%/}"
+  s="${s%.git}"
+  if [[ "$s" =~ github\.com[:/]+([^/]+)/[^/]+$ ]]; then
+    printf '%s\n' "${BASH_REMATCH[1]}"
+  elif [[ "$s" =~ ^([^/:]+)/[^/]+$ ]]; then
+    printf '%s\n' "${BASH_REMATCH[1]}"
+  else
+    return 1
+  fi
+}
+
+# 引数から持ち主を判定する。見つからなければ何も出さない
+owner_from_args() {
+  local i arg next
+  local -a args=("$@")
+
+  # -R / --repo
+  for ((i = 0; i < ${#args[@]}; i++)); do
+    arg="${args[i]}"
+    next="${args[i + 1]:-}"
+    case "$arg" in
+      -R | --repo) owner_of_repo "$next" && return 0 ;;
+      --repo=*) owner_of_repo "${arg#--repo=}" && return 0 ;;
+      -R?*) owner_of_repo "${arg#-R}" && return 0 ;;
+    esac
+  done
+
+  case "${args[0]:-}" in
+    api)
+      # repos/<owner>/... と orgs/<owner>(先頭の / は有無どちらでも)
+      for arg in "${args[@]:1}"; do
+        if [[ "$arg" =~ ^/?repos/([^/?]+)/ || "$arg" =~ ^/?orgs/([^/?]+) ]]; then
+          printf '%s\n' "${BASH_REMATCH[1]}"
+          return 0
+        fi
+      done
+      ;;
+    repo)
+      # 最初の位置引数を見る(オプションの値を位置引数と取り違えないよう、- で始まるものは飛ばすだけ)
+      for arg in "${args[@]:2}"; do
+        [[ "$arg" == -* ]] && continue
+        case "${args[1]:-}" in
+          clone | view | fork) owner_of_repo "$arg" && return 0 ;;
+          list) [[ "$arg" =~ ^[^/]+$ ]] && printf '%s\n' "$arg" && return 0 ;;
+        esac
+        break
+      done
+      ;;
+  esac
+  return 1
+}
+
+# カレントディレクトリの git リポジトリの origin から持ち主を判定する
+owner_from_cwd() {
+  local url
+  url="$(git config --get remote.origin.url 2>/dev/null)" || return 1
+  [[ "$url" == *github.com* ]] || return 1
+  owner_of_repo "$url"
+}
+
+GH="$(real_gh)" || {
+  echo "gh-owner-token: 本物の gh が PATH に見つかりません" >&2
+  exit 127
+}
+
+if [[ -n "${GH_TOKEN:-}" || -n "${GITHUB_TOKEN:-}" ]]; then
+  exec "$GH" "$@"
+fi
+
+owner=""
+input=""
+is_credential=0
+if [[ "${1:-}" == auth && "${2:-}" == git-credential ]]; then
+  # git から渡される属性(protocol=・host=・path=)を読む。読んだ分は gh にそのまま渡し直す。
+  # path= は credential.useHttpPath=true のときだけ届く
+  is_credential=1
+  input="$(cat)"
+  host="$(sed -n 's/^host=//p' <<<"$input" | head -n 1)"
+  path="$(sed -n 's/^path=//p' <<<"$input" | head -n 1)"
+  if [[ "$host" == github.com && "$path" =~ ^([^/]+)/ ]]; then
+    owner="${BASH_REMATCH[1]}"
+  fi
+else
+  owner="$(owner_from_args "$@")" || owner=""
+fi
+[[ -n "$owner" ]] || owner="$(owner_from_cwd)" || owner=""
+
+# GitHub の持ち主の名前は大文字と小文字を区別しないので、小文字のファイル名で探す。
+# 英数字とハイフン以外を含む名前は、置き場の外を指さないよう無視する
+owner="${owner,,}"
+if [[ "$owner" =~ ^[a-z0-9-]+$ && -r "$TOKENS_DIR/$owner" ]]; then
+  token="$(tr -d '[:space:]' <"$TOKENS_DIR/$owner")"
+  [[ -n "$token" ]] && export GH_TOKEN="$token"
+fi
+
+if [[ $is_credential -eq 1 ]]; then
+  exec "$GH" "$@" <<<"$input"
+fi
+exec "$GH" "$@"

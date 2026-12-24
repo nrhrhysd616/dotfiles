@@ -329,11 +329,16 @@ setup_aws_config
 # fine-grained tokenを使う。SSHの認証鍵は置かない（docs/ubuntu.md「GitHubとの通信」節を参照）。
 # `gh auth setup-git`は~/.gitconfig（このリポジトリへのリンク）を書き換えるため使わず、
 # 同じ設定を端末ごとの~/.gitconfig.user.localへ書く。
-# 空の値で先に既定のヘルパーを打ち消し、ghだけが使われるようにする
+# 空の値で先に既定のヘルパーを打ち消し、ghだけが使われるようにする。
+# ヘルパーは本物のghではなく、持ち主ごとにトークンを切り替えるラッパー（bin/gh-owner-token）を指す。
+# ラッパーは持ち主をリポジトリのパスで判定するため、useHttpPathでパスをヘルパーへ渡す。
+# 直後のsetup_agent_configがghq getで取得するので、リンクはここで先に張る
+link_config $SCRIPT_DIR/bin/gh-owner-token $HOME/.local/bin/gh
 GIT_CREDENTIAL_KEY='credential.https://github.com.helper'
 git config --file $HOME/.gitconfig.user.local --unset-all $GIT_CREDENTIAL_KEY 2>/dev/null
 git config --file $HOME/.gitconfig.user.local --add $GIT_CREDENTIAL_KEY ''
-git config --file $HOME/.gitconfig.user.local --add $GIT_CREDENTIAL_KEY "!$(command -v gh) auth git-credential"
+git config --file $HOME/.gitconfig.user.local --add $GIT_CREDENTIAL_KEY "!$HOME/.local/bin/gh auth git-credential"
+git config --file $HOME/.gitconfig.user.local credential.https://github.com.useHttpPath true
 print_success "git uses gh for HTTPS authentication to github.com"
 
 setup_agent_config

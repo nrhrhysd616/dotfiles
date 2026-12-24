@@ -123,6 +123,51 @@ gitはghに渡したトークンで認証します（`gh auth setup-git`と同�
   トークンの権限でrulesetを読めないと「確認できませんでした」と警告が出ます。
   その場合も、保護されていない前提で動くよう`additionalContext`で指示されます
 
+### ほかの持ち主（org）のリポジトリ
+
+fine-grained tokenが届くのは、作成時に選んだ1つの持ち主（自分か、1つのorg）のリソースだけです。
+orgのリポジトリも扱うなら、そのorgを持ち主にしたトークンを別に作り、持ち主ごとに使い分けます。
+
+`init-ubuntu.zsh`は`bin/gh-owner-token`を`~/.local/bin/gh`としてリンクします。
+これは本物のghより先にPATHで見つかるラッパーで、操作するリポジトリの持ち主を判定し、
+`~/.config/gh-owner-tokens/<owner>`があればその中身を`GH_TOKEN`に入れてから本物のghを呼びます。
+ファイルの無い持ち主は、ghに渡した既定のトークンのまま動きます。
+
+```mermaid
+flowchart LR
+    A["gh &lt;args&gt;"] --> W["~/.local/bin/gh<br/>（ラッパー）"]
+    B["git fetch / push"] -->|credential helper| W
+    W -->|持ち主のトークンがある| T["GH_TOKEN=持ち主別のトークン"]
+    W -->|無い| D["既定のトークン"]
+    T --> G["本物のgh"]
+    D --> G
+```
+
+持ち主は次の順に判定し、最初に見つかったものを使います。
+
+1. gitからの認証（`gh auth git-credential`）: gitが渡すリポジトリのパス。
+   `init-ubuntu.zsh`が`credential.https://github.com.useHttpPath`を`true`にしてパスを渡させている
+2. `-R`・`--repo`の値
+3. `gh api`のパス（`repos/<owner>/…`・`orgs/<owner>`）
+4. `gh repo clone|view|fork <owner>/<repo>`・`gh repo list <owner>`
+5. カレントディレクトリのgitリポジトリの`origin`
+
+`GH_TOKEN`か`GITHUB_TOKEN`が既に設定されていれば、ラッパーは何もせずそちらを使います。
+
+1. [設定画面](https://github.com/settings/personal-access-tokens/new)で、Resource ownerにorgを選んでトークンを作る。
+   リポジトリと権限の選び方は上と同じ
+   - 有効期限はorgの方針に従う（「366日以内」のように上限を決めているorgがある。超えると403になる）
+   - orgの設定によっては、orgのオーナーの承認を待つ必要がある
+2. 持ち主の名前（小文字）をファイル名にしてトークンを置く。貼り付けたあと`Ctrl-D`で入力を終えます
+
+    ```zsh
+    mkdir -p ~/.config/gh-owner-tokens
+    (umask 077 && cat > ~/.config/gh-owner-tokens/<org>)
+    gh api orgs/<org> -q .login   # orgの名前が出れば完了
+    ```
+
+既定のトークンと同じく、トークンは平文のファイルです。期限が切れたら作り直して同じファイルを書き換えます。
+
 ## コミット署名（ed25519）
 
 署名には、端末ごとに作るパスフレーズ無しのed25519鍵（`~/.ssh/id_git_sign`）を使います。
@@ -234,6 +279,11 @@ flowchart TD
    - Contents: Read and write（pushするため）
    - Pull requests: Read and write（PRを作るため）
    - Issues: Read and write（ラベルを付け外しし、コメントするため）
+
+   orgのリポジトリは、orgを持ち主にした別のトークンで扱う
+   （[ほかの持ち主（org）のリポジトリ](#ほかの持ち主orgのリポジトリ)）。
+   runnerは`~/.local/bin/gh`のラッパーを通るので、トークンを置けば設定の変更は要らない。
+   通知を受け取るなら、次の節のGitHub Appもorgにインストールする
 2. 対象のリポジトリを`ghq get`でcloneしておく（既定ではghqの管理下だけを探す。`REPO_ROOT`で変えられる）
 3. Claude Codeにログインし、`git config user.name`・`user.email`が設定されていることを確かめる
 4. 質問やPRの通知を受け取るなら、GitHub Appを用意する（次の節）

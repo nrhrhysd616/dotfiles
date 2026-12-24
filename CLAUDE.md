@@ -91,4 +91,6 @@ Ubuntuでは次の優先順位で選ぶ（Homebrewは使わない）。
 - `vscode/settings.json`はVSCode Insiders・Cursorと共有する。`cursor/`・`vscode-insiders/`には`keybindings.json`しか置かない
 - `zed/keymap.json`は`vscode/keybindings.json`の独自キーを移植したもの。片方を変えたらもう片方も見直す
 - `code-server/`は拡張機能に依存しない設定のみで構成する
+- Ubuntuの`~/.local/bin/gh`は`bin/gh-owner-token`へのリンクで、本物のghを包むラッパー
+  （持ち主ごとにトークンを切り替える）。gitのcredential helperもこれを指すので、本物のghを直接指す設定を足さない
 - `.claude/`は`settings.json`のみ追跡する（planファイルはgit管理外）
