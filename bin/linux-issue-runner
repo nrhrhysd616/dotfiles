@@ -1,0 +1,415 @@
+#!/usr/bin/env bash
+#
+# linux-issue-runner
+# 手元にあるリポジトリの GitHub Issue を定期的に確認し、対象の Issue を
+# Claude Code に開発させて、ドラフト PR を作成する。systemd のある Linux 専用。
+#
+# 使い方:
+#   linux-issue-runner install        5 分おきの定期実行(systemd の user タイマー)を有効にする
+#   linux-issue-runner run            1 回だけ実行する(定期実行が呼ぶのはこれ)
+#   linux-issue-runner run --dry-run  対象になる Issue を表示するだけで、何も変更しない
+#   linux-issue-runner status         定期実行の状態と直近の実行履歴を表示する
+#
+# 対象になる Issue:
+#   - 手元にクローン済みのリポジトリ(ghq 管理、または REPO_ROOT 配下)のもの
+#   - 自分(トークンの持ち主)が作成したもの
+#   - トリガーのラベル(既定は "claude")が付いた、オープンなもの
+#
+# 着手するとラベルを外すので、同じ Issue が二重に実行されることはない。
+# やり直したいときは、ラベルを付け直す。
+
+set -euo pipefail
+
+export PATH="$HOME/.local/share/mise/shims:$HOME/.local/bin:$HOME/go/bin:/home/linuxbrew/.linuxbrew/bin:$PATH"
+
+CONFIG_FILE="${LINUX_ISSUE_RUNNER_CONFIG:-$HOME/.config/linux-issue-runner/config}"
+STATE_DIR="${LINUX_ISSUE_RUNNER_STATE:-$HOME/.local/state/linux-issue-runner}"
+
+# ---- 既定値(設定ファイルで上書きできる) ----
+LABEL="claude"            # このラベルが付いた Issue を対象にする
+REPO_ROOT=""              # 空なら ghq の管理下を探す。ghq がなければ ~/work
+PREFERRED_BASE="develop"  # このブランチがあれば PR の向き先にする。なければデフォルトブランチ
+BRANCH_PREFIX="claude/issue-"
+MAX_ISSUES_PER_RUN=1      # 1 回の実行で処理する Issue の上限
+TIMEOUT_MINUTES=60        # Issue 1 件あたりの制限時間
+CLAUDE_ARGS=(--permission-mode auto --permission-prompts none)
+
+# shellcheck disable=SC1090
+[[ -r "$CONFIG_FILE" ]] && . "$CONFIG_FILE"
+
+DRY_RUN=0
+FAIL_REASON=""
+PR_URL=""
+
+log() { printf '%s %s\n' "$(date '+%F %T')" "$*"; }
+die() { log "エラー: $*" >&2; exit 1; }
+uri() { jq -rn --arg v "$1" '$v|@uri'; }
+
+# ---------------------------------------------------------------- リポジトリの列挙
+list_repos() {
+  if [[ -z "$REPO_ROOT" ]] && command -v ghq >/dev/null 2>&1; then
+    ghq list -p
+  else
+    find "${REPO_ROOT:-$HOME/work}" -maxdepth 5 -type d -name .git -prune -printf '%h\n' 2>/dev/null || true
+  fi
+}
+
+# origin が github.com のときだけ "owner/repo" を返す
+repo_slug() {
+  local url
+  url="$(git -C "$1" config --get remote.origin.url 2>/dev/null)" || return 1
+  url="${url%/}"
+  url="${url%.git}"
+  if [[ "$url" =~ github\.com[:/]+([^/]+)/([^/]+)$ ]]; then
+    printf '%s/%s\n' "${BASH_REMATCH[1]}" "${BASH_REMATCH[2]}"
+  else
+    return 1
+  fi
+}
+
+# ---------------------------------------------------------------- GitHub 操作(REST のみ)
+comment() { # slug number body
+  gh api "repos/$1/issues/$2/comments" -f body="$3" >/dev/null 2>&1 ||
+    log "コメントの投稿に失敗: $1#$2"
+}
+
+record() { # slug number status
+  jq -nc --arg time "$(date -Is)" --arg repo "$1" --argjson issue "$2" \
+    --arg status "$3" --arg pr "$PR_URL" --arg reason "$FAIL_REASON" \
+    '{time: $time, repo: $repo, issue: $issue, status: $status, pr: $pr, reason: $reason}' \
+    >>"$STATE_DIR/runs.jsonl"
+}
+
+pick_base() { # path slug
+  if git -C "$1" show-ref --verify --quiet "refs/remotes/origin/$PREFERRED_BASE"; then
+    printf '%s\n' "$PREFERRED_BASE"
+  else
+    gh api "repos/$2" -q .default_branch
+  fi
+}
+
+# ---------------------------------------------------------------- Issue 1 件の処理
+# 戻り値: 0=PR 作成、2=変更なし、1=失敗(FAIL_REASON に理由)
+run_issue() { # path slug number title body logf
+  local path="$1" slug="$2" number="$3" title="$4" body="$5" logf="$6"
+  local base branch wt out prompt rc=0 is_error result commits pr_body
+
+  FAIL_REASON="リポジトリの更新(git fetch)に失敗しました"
+  git -C "$path" fetch --quiet --prune origin >>"$logf" 2>&1 || return 1
+
+  FAIL_REASON="PR の向き先ブランチを決められませんでした"
+  base="$(pick_base "$path" "$slug" 2>>"$logf")" || return 1
+  [[ -n "$base" ]] || return 1
+
+  branch="${BRANCH_PREFIX}${number}"
+  if git -C "$path" show-ref --verify --quiet "refs/heads/$branch" ||
+    git -C "$path" show-ref --verify --quiet "refs/remotes/origin/$branch"; then
+    branch="${branch}-$(date +%Y%m%d%H%M%S)"
+  fi
+
+  wt="$STATE_DIR/worktrees/${slug//\//__}/issue-$number"
+  git -C "$path" worktree remove --force "$wt" >/dev/null 2>&1 || true
+  rm -rf "$wt"
+  mkdir -p "$(dirname "$wt")"
+
+  FAIL_REASON="作業用の worktree を作成できませんでした"
+  git -C "$path" worktree add --quiet -b "$branch" "$wt" "origin/$base" >>"$logf" 2>&1 || return 1
+
+  comment "$slug" "$number" "🤖 着手しました。ブランチ \`$branch\`(\`$base\` から作成)で作業します。"
+
+  prompt="$(
+    cat <<EOF
+あなたはこのリポジトリの GitHub Issue #$number を実装します。
+
+- 作業ブランチ $branch をチェックアウト済みです。変更はこのブランチにコミットしてください。
+- push と PR の作成は不要です。完了後に自動で行われます。
+- テストや lint があれば実行し、通る状態にしてください。
+- Issue の内容が曖昧で実装できない場合は、何もコミットせず、足りない情報を最後に説明してください。
+- 最後に、行った変更の要約を日本語で書いてください。これが PR の説明文になります。
+
+## Issue のタイトル
+$title
+
+## Issue の本文
+$body
+EOF
+  )"
+
+  out="${logf%.log}.json"
+  log "Claude Code を実行: $slug#$number ($branch)" >>"$logf"
+  (cd "$wt" && timeout "${TIMEOUT_MINUTES}m" claude -p "$prompt" "${CLAUDE_ARGS[@]}" \
+    --output-format json </dev/null) >"$out" 2>>"$logf" || rc=$?
+
+  is_error="$(jq -r '.is_error // false' "$out" 2>/dev/null || echo true)"
+  result="$(jq -r '.result // ""' "$out" 2>/dev/null || true)"
+  result="${result:0:6000}"
+
+  if [[ $rc -ne 0 || "$is_error" != "false" ]]; then
+    if [[ $rc -eq 124 ]]; then
+      FAIL_REASON="制限時間(${TIMEOUT_MINUTES} 分)を超えたため中断しました"
+    else
+      FAIL_REASON="Claude Code の実行が失敗しました(終了コード $rc)${result:+: ${result:0:500}}"
+    fi
+    cleanup_worktree "$path" "$wt" "$branch" delete
+    return 1
+  fi
+
+  # コミットされずに残った変更があれば保存する
+  if [[ -n "$(git -C "$wt" status --porcelain 2>/dev/null)" ]]; then
+    FAIL_REASON="残っていた変更をコミットできませんでした(git の user.name / user.email を確認してください)"
+    if ! { git -C "$wt" add -A && git -C "$wt" commit --quiet -m "Issue #$number: 未コミットの変更を保存"; } >>"$logf" 2>&1; then
+      cleanup_worktree "$path" "$wt" "$branch" keep
+      return 1
+    fi
+  fi
+
+  commits="$(git -C "$wt" rev-list --count "origin/$base..HEAD" 2>/dev/null || echo 0)"
+  if [[ "$commits" -eq 0 ]]; then
+    comment "$slug" "$number" "🤖 変更は行いませんでした。
+
+${result:-(Claude Code からの説明はありませんでした)}
+
+内容を補足してラベル \`$LABEL\` を付け直すと、再実行されます。"
+    cleanup_worktree "$path" "$wt" "$branch" delete
+    FAIL_REASON=""
+    return 2
+  fi
+
+  FAIL_REASON="ブランチの push に失敗しました。作業内容は Ubuntu 上のブランチ $branch に残しています"
+  git -C "$wt" push --quiet -u origin "$branch" >>"$logf" 2>&1 || {
+    cleanup_worktree "$path" "$wt" "$branch" keep
+    return 1
+  }
+
+  pr_body="Closes #$number
+
+${result:-(Claude Code からの説明はありませんでした)}
+
+---
+この PR は linux-issue-runner が Claude Code を使って自動で作成しました。"
+
+  FAIL_REASON="PR の作成に失敗しました。ブランチ $branch は push 済みです"
+  PR_URL="$(gh api "repos/$slug/pulls" -f title="$title (#$number)" -f head="$branch" \
+    -f base="$base" -f body="$pr_body" -F draft=true -q .html_url 2>>"$logf")" ||
+    PR_URL="$(gh api "repos/$slug/pulls" -f title="$title (#$number)" -f head="$branch" \
+      -f base="$base" -f body="$pr_body" -q .html_url 2>>"$logf")" || {
+    PR_URL=""
+    cleanup_worktree "$path" "$wt" "$branch" delete
+    return 1
+  }
+
+  comment "$slug" "$number" "🤖 PR を作成しました: $PR_URL"
+  cleanup_worktree "$path" "$wt" "$branch" delete
+  FAIL_REASON=""
+  return 0
+}
+
+cleanup_worktree() { # path wt branch delete|keep
+  git -C "$1" worktree remove --force "$2" >/dev/null 2>&1 || rm -rf "$2"
+  git -C "$1" worktree prune >/dev/null 2>&1 || true
+  if [[ "$4" == "delete" ]]; then
+    git -C "$1" branch -D "$3" >/dev/null 2>&1 || true
+  fi
+}
+
+handle_issue() { # path slug number me
+  local path="$1" slug="$2" number="$3" me="$4"
+  local issue title body author has_label logf rc=0
+
+  issue="$(gh api "repos/$slug/issues/$number" 2>/dev/null)" || {
+    log "Issue を取得できません: $slug#$number"
+    return 0
+  }
+  author="$(jq -r '.user.login' <<<"$issue")"
+  has_label="$(jq -r --arg l "$LABEL" '[.labels[].name] | index($l) != null' <<<"$issue")"
+  if [[ "$author" != "$me" || "$has_label" != "true" ]]; then
+    log "対象外のためスキップ: $slug#$number"
+    return 0
+  fi
+  title="$(jq -r '.title' <<<"$issue")"
+  body="$(jq -r '.body // ""' <<<"$issue")"
+
+  # ラベルを外して着手を確定する。外せなければ二重実行を避けるため何もしない
+  if ! gh api -X DELETE "repos/$slug/issues/$number/labels/$(uri "$LABEL")" >/dev/null 2>&1; then
+    log "ラベルを外せないためスキップ: $slug#$number(トークンの Issues 権限を確認)"
+    return 0
+  fi
+
+  logf="$STATE_DIR/logs/${slug//\//__}-$number-$(date +%Y%m%d-%H%M%S).log"
+  PR_URL=""
+  log "開始: $slug#$number $title"
+  run_issue "$path" "$slug" "$number" "$title" "$body" "$logf" || rc=$?
+
+  case $rc in
+    0)
+      log "完了: $slug#$number -> $PR_URL"
+      record "$slug" "$number" "pr_created"
+      ;;
+    2)
+      log "変更なし: $slug#$number"
+      record "$slug" "$number" "no_change"
+      ;;
+    *)
+      log "失敗: $slug#$number: $FAIL_REASON"
+      comment "$slug" "$number" "🤖 自動開発に失敗しました。
+
+$FAIL_REASON
+
+原因を解消してラベル \`$LABEL\` を付け直すと、再実行されます。ログは Ubuntu の \`$logf\` にあります。"
+      record "$slug" "$number" "failed"
+      ;;
+  esac
+}
+
+# ---------------------------------------------------------------- run
+cmd_run() {
+  local c me path slug numbers n processed=0
+  declare -A seen=()
+
+  for c in gh git jq flock timeout claude; do
+    command -v "$c" >/dev/null 2>&1 || die "$c が見つかりません"
+  done
+  mkdir -p "$STATE_DIR/logs" "$STATE_DIR/worktrees"
+
+  exec 9>"$STATE_DIR/lock"
+  flock -n 9 || {
+    log "前回の実行がまだ動いているため、今回は何もしません"
+    exit 0
+  }
+
+  me="$(gh api user -q .login 2>/dev/null)" || die "GitHub にログインできません(gh auth status を確認)"
+
+  while IFS= read -r path <&3; do
+    [[ -d "$path/.git" ]] || continue
+    slug="$(repo_slug "$path")" || continue
+    [[ -z "${seen[$slug]:-}" ]] || continue
+    seen[$slug]=1
+
+    numbers="$(gh api "repos/$slug/issues?state=open&labels=$(uri "$LABEL")&creator=$(uri "$me")&sort=created&direction=asc&per_page=20" \
+      -q '.[] | select(.pull_request | not) | .number' 2>/dev/null)" || {
+      log "Issue 一覧を取得できません(トークンの対象外の可能性): $slug"
+      continue
+    }
+
+    for n in $numbers; do
+      if ((processed >= MAX_ISSUES_PER_RUN)); then
+        break 2
+      fi
+      if [[ $DRY_RUN -eq 1 ]]; then
+        log "[dry-run] 対象: $slug#$n ($path)"
+      else
+        handle_issue "$path" "$slug" "$n" "$me"
+      fi
+      processed=$((processed + 1))
+    done
+  done 3< <(list_repos)
+
+  [[ $processed -gt 0 ]] || log "対象の Issue はありません"
+}
+
+# ---------------------------------------------------------------- status
+cmd_status() {
+  echo "== 定期実行 =="
+  systemctl --user list-timers linux-issue-runner.timer --no-pager 2>/dev/null || echo "(タイマーは未登録です)"
+  echo
+  echo "== 実行中かどうか =="
+  if systemctl --user is-active --quiet linux-issue-runner.service 2>/dev/null; then
+    echo "実行中です"
+  else
+    echo "待機中です"
+  fi
+  echo
+  echo "== 直近の実行履歴 =="
+  if [[ -s "$STATE_DIR/runs.jsonl" ]]; then
+    tail -n 10 "$STATE_DIR/runs.jsonl" |
+      jq -r '[.time, .repo + "#" + (.issue | tostring), .status, .pr, .reason] | @tsv'
+  else
+    echo "(まだ履歴はありません)"
+  fi
+}
+
+# ---------------------------------------------------------------- install
+cmd_install() {
+  local c src dest="$HOME/.local/bin/linux-issue-runner" unit_dir="$HOME/.config/systemd/user"
+  src="$(readlink -f "$0")"
+
+  for c in gh git jq flock timeout claude systemctl; do
+    command -v "$c" >/dev/null 2>&1 || die "$c が見つかりません。先にインストールしてください"
+  done
+
+  mkdir -p "$(dirname "$dest")" "$(dirname "$CONFIG_FILE")" "$unit_dir" "$STATE_DIR/logs"
+  # コピーではなく dotfiles 内の本体へのリンクにする(init-ubuntu.zsh の link_config と同じ)。
+  # リポジトリを pull すれば、次の定期実行から新しい版が使われる
+  ln -sfn "$src" "$dest"
+
+  if [[ ! -e "$CONFIG_FILE" ]]; then
+    cat >"$CONFIG_FILE" <<'EOF'
+# linux-issue-runner の設定。行頭の # を外して値を変える。
+
+# 対象にする Issue のラベル
+#LABEL="claude"
+
+# リポジトリを探すフォルダ。空のままなら ghq の管理下を探す
+#REPO_ROOT=""
+
+# PR の向き先。このブランチがなければデフォルトブランチにする
+#PREFERRED_BASE="develop"
+
+# 1 回の実行で処理する Issue の数と、1 件あたりの制限時間(分)
+#MAX_ISSUES_PER_RUN=1
+#TIMEOUT_MINUTES=60
+
+# Claude Code に渡すオプション
+#CLAUDE_ARGS=(--permission-mode auto --permission-prompts none)
+EOF
+  fi
+
+  cat >"$unit_dir/linux-issue-runner.service" <<'EOF'
+[Unit]
+Description=linux-issue-runner: develop GitHub issues with Claude Code
+
+[Service]
+Type=oneshot
+ExecStart=%h/.local/bin/linux-issue-runner run
+TimeoutStartSec=3h
+Nice=5
+EOF
+
+  cat >"$unit_dir/linux-issue-runner.timer" <<'EOF'
+[Unit]
+Description=linux-issue-runner: check GitHub issues every 5 minutes
+
+[Timer]
+OnBootSec=3min
+OnUnitActiveSec=5min
+
+[Install]
+WantedBy=timers.target
+EOF
+
+  systemctl --user daemon-reload
+  systemctl --user enable --now linux-issue-runner.timer
+
+  # ログインしていなくても(テキストモードで放置していても)タイマーが動くようにする
+  if ! loginctl enable-linger "$USER" 2>/dev/null; then
+    sudo loginctl enable-linger "$USER"
+  fi
+
+  echo "インストールしました。"
+  echo "  設定ファイル: $CONFIG_FILE"
+  echo "  ログ:         $STATE_DIR/logs/"
+  echo "  動作確認:     linux-issue-runner run --dry-run"
+  echo "  状態の確認:   linux-issue-runner status"
+}
+
+# ---------------------------------------------------------------- main
+case "${1:-run}" in
+  run)
+    [[ "${2:-}" == "--dry-run" ]] && DRY_RUN=1
+    cmd_run
+    ;;
+  status) cmd_status ;;
+  install) cmd_install ;;
+  -h | --help | help) sed -n '3,20p' "$0" | sed 's/^# \{0,1\}//' ;;
+  *) die "不明なコマンド: $1(install / run / status)" ;;
+esac

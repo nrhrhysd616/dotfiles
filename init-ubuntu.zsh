@@ -343,6 +343,9 @@ setup_claude_code_config
 # $HOME/.local/bin is already on $PATH via zsh/.zshrc
 print_section "Custom Commands"
 link_config $SCRIPT_DIR/bin/gen-linux-git-signkey $HOME/.local/bin/gen-linux-git-signkey
+# リンクを張るだけで、定期実行は有効にしない。ghのトークンとClaude Codeのログインが
+# 済んでから、手で`linux-issue-runner install`を実行する（README「linux-issue-runnerの使い方」）
+link_config $SCRIPT_DIR/bin/linux-issue-runner $HOME/.local/bin/linux-issue-runner
 
 # ---------------------------------------------------------------------------
 # SSH
