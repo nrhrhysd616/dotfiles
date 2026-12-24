@@ -9,19 +9,23 @@
 #   linux-issue-runner install        5 分おきの定期実行(systemd の user タイマー)を有効にする
 #   linux-issue-runner run            1 回だけ実行する(定期実行が呼ぶのはこれ)
 #   linux-issue-runner run --dry-run  対象になる Issue を表示するだけで、何も変更しない
-#   linux-issue-runner status         定期実行の状態・回答待ちの Issue・直近の実行履歴を表示する
+#   linux-issue-runner status         定期実行の状態・回答待ちの Issue と PR・直近の実行履歴を表示する
 #
 # 対象になる Issue:
 #   - 手元にクローン済みのリポジトリ(ghq 管理、または REPO_ROOT 配下)のもの
 #   - 自分(トークンの持ち主)が作成したもの
 #   - トリガーのラベル(既定は "claude")が付いた、オープンなもの
 #
-# 着手するとトリガーのラベルを外すので、同じ Issue が二重に実行されることはない。
+# 作成した PR にトリガーのラベルを付けると、PR に付けた自分の指摘(コメント・レビュー・行コメント)を
+# 反映して、同じブランチに修正を push する。対象は、自分か GitHub App のボットが作った、
+# 同じリポジトリのブランチから出ているオープンな PR。
+#
+# 着手するとトリガーのラベルを外すので、同じ Issue・PR が二重に実行されることはない。
 # 質問して回答を待つ間は、待機ラベル(既定は "claude-waiting")が付く。
-#   - 回答する: Issue にコメントする(最初のコメントで再開するので、1 つにまとめる)
-#   - 中止する: 待機ラベルを外すか、Issue を閉じる
-#   - 最初からやり直す: トリガーのラベルを付け直す
-# 指示として読むのは、Issue の本文と自分のコメントだけ。他人のコメントは読まない。
+#   - 回答する: 質問された Issue・PR にコメントする(最初のコメントで再開するので、1 つにまとめる)
+#   - 中止する: 待機ラベルを外すか、Issue・PR を閉じる
+#   - 最初からやり直す: トリガーのラベルを付け直す(Issue なら新しいブランチで最初から)
+# 指示として読むのは、Issue・PR の本文と自分のコメントだけ。他人のコメントは読まない。
 
 set -euo pipefail
 
@@ -38,6 +42,8 @@ PREFERRED_BASE="develop"       # このブランチがあれば PR の向き先�
 BRANCH_PREFIX="claude/issue-"
 MAX_ISSUES_PER_RUN=1           # 1 回の実行で処理する Issue の上限(開始と再開の合計)
 TIMEOUT_MINUTES=60             # Claude Code 1 回の実行の制限時間
+# Claude Code のモデル。空なら Claude Code の既定。CLAUDE_ARGS を上書きしても消えないよう、別に持つ
+MODEL="claude-opus-5-6"
 CLAUDE_ARGS=(--permission-mode auto --permission-prompts none)
 # GitHub App の Client ID と秘密鍵。設定すると、App をインストールしたリポジトリでは
 # GitHub の操作(読み取り・コメント・ラベル・push・PR)をすべて App で行い、自分を @メンションして
@@ -63,8 +69,11 @@ BOT_LOGIN="" # App のボットのログイン名。App を使わないときは
 # リポジトリ用トークン(App のインストールトークン)のキャッシュ。repo_token_for が設定する。
 # 値が空のリポジトリは、App を使わず自分のトークンで操作する
 declare -A REPO_TOKEN=() REPO_MINTED=()
-# prepare_worktree / load_session が設定する作業場所
-BASE="" BRANCH="" WT="" SESSION_ID=""
+# prepare_worktree / prepare_pr_worktree / load_session が設定する作業場所。
+# KIND は issue(Issue から PR を作る)か pr(PR の指摘を反映する)。
+# BRANCH はローカルのブランチ、PUSH_BRANCH は push 先のブランチ(Issue では同じ名前)。
+# START_REF は作業を始めたコミットで、Claude Code が積んだコミットを数える起点
+KIND="issue" BASE="" BRANCH="" PUSH_BRANCH="" START_REF="" WT="" SESSION_ID=""
 # Claude Code に渡し終えた最後のコメントの ID。実行中に付いたコメントを、次の再開で漏れなく渡すために使う
 SEEN_ID=0
 # run_claude が設定する結果
@@ -237,18 +246,28 @@ last_comment_id() { # json
   jq 'map(.id) | max // 0' <<<"$1"
 }
 
+# プロンプトで自分(指示を出す人)を指す呼び名。PR では作成者が App のボットのこともあるため「依頼者」と呼ぶ
+human_label() {
+  if [[ "$KIND" == pr ]]; then echo "依頼者"; else echo "Issue の作成者"; fi
+}
+
 # fetch_comments の結果をプロンプト用の文章にする
 format_comments() { # json
-  jq -r 'if length == 0 then "(まだありません)" else
-      map("### \(.time) \(if .by == "runner" then "linux-issue-runner(あなた)" else "Issue の作成者" end)\n\n\(.body)")
+  jq -r --arg human "$(human_label)" 'if length == 0 then "(まだありません)" else
+      map("### \(.time) \(if .by == "runner" then "linux-issue-runner(あなた)" else $human end)\n\n\(.body)")
       | join("\n\n") end' <<<"$1"
 }
 
 record() { # slug number status
-  jq -nc --arg time "$(date -Is)" --arg repo "$1" --argjson issue "$2" \
+  jq -nc --arg time "$(date -Is)" --arg repo "$1" --argjson issue "$2" --arg kind "$KIND" \
     --arg status "$3" --arg pr "$PR_URL" --arg reason "$FAIL_REASON" \
-    '{time: $time, repo: $repo, issue: $issue, status: $status, pr: $pr, reason: $reason}' \
+    '{time: $time, repo: $repo, kind: $kind, issue: $issue, status: $status, pr: $pr, reason: $reason}' \
     >>"$STATE_DIR/runs.jsonl"
+}
+
+# コメントの文面で使う、対象の呼び名
+kind_noun() {
+  if [[ "$KIND" == pr ]]; then echo "PR"; else echo "Issue"; fi
 }
 
 pick_base() { # path slug
@@ -268,17 +287,23 @@ session_file() { # slug number
 save_session() { # path slug number session_id asked_at
   mkdir -p "$STATE_DIR/sessions"
   jq -n --arg path "$1" --arg repo "$2" --argjson issue "$3" --arg session_id "$4" \
-    --arg asked_at "$5" --arg base "$BASE" --arg branch "$BRANCH" --arg worktree "$WT" \
+    --arg asked_at "$5" --arg kind "$KIND" --arg base "$BASE" --arg branch "$BRANCH" \
+    --arg push_branch "$PUSH_BRANCH" --arg start_ref "$START_REF" --arg worktree "$WT" \
     --argjson seen_id "$SEEN_ID" \
-    '{repo: $repo, issue: $issue, path: $path, base: $base, branch: $branch,
-      worktree: $worktree, session_id: $session_id, asked_at: $asked_at, seen_id: $seen_id}' \
+    '{repo: $repo, issue: $issue, kind: $kind, path: $path, base: $base, branch: $branch,
+      push_branch: $push_branch, start_ref: $start_ref, worktree: $worktree,
+      session_id: $session_id, asked_at: $asked_at, seen_id: $seen_id}' \
     >"$(session_file "$2" "$3")"
 }
 
-# BASE / BRANCH / WT / SESSION_ID を設定する
+# KIND / BASE / BRANCH / PUSH_BRANCH / START_REF / WT / SESSION_ID を設定する。
+# kind・push_branch・start_ref が無いのは、PR の修正に対応する前の版が残した状態(Issue として扱う)
 load_session() { # file
+  KIND="$(jq -r '.kind // "issue"' "$1")"
   BASE="$(jq -r .base "$1")"
   BRANCH="$(jq -r .branch "$1")"
+  PUSH_BRANCH="$(jq -r '.push_branch // .branch' "$1")"
+  START_REF="$(jq -r '.start_ref // ("origin/" + .base)' "$1")"
   WT="$(jq -r .worktree "$1")"
   SESSION_ID="$(jq -r '.session_id // ""' "$1")"
 }
@@ -317,7 +342,42 @@ prepare_worktree() { # path slug number logf
   mkdir -p "$(dirname "$WT")"
 
   FAIL_REASON="作業用の worktree を作成できませんでした"
-  git -C "$path" worktree add --quiet -b "$BRANCH" "$WT" "origin/$BASE" >>"$logf" 2>&1 || return 1
+  START_REF="$(git -C "$path" rev-parse --verify --quiet "origin/$BASE^{commit}")" || return 1
+  git -C "$path" worktree add --quiet -b "$BRANCH" "$WT" "$START_REF" >>"$logf" 2>&1 || return 1
+  PUSH_BRANCH="$BRANCH"
+  FAIL_REASON=""
+}
+
+# KIND=pr 用。BASE / BRANCH / PUSH_BRANCH / START_REF / WT を設定し、PR のブランチの最新から worktree を作る。
+# ローカルのブランチは PR のブランチと別の名前にする(手元のクローンにある同名のブランチを書き換えたり、
+# 片付けで消したりしないため)。push は HEAD:<PR のブランチ> で行う
+prepare_pr_worktree() { # path slug number logf
+  local path="$1" slug="$2" number="$3" logf="$4" pr
+
+  FAIL_REASON="PR の情報を取得できませんでした"
+  pr="$(gh_repo "$slug" "repos/$slug/pulls/$number" 2>>"$logf")" || return 1
+  BASE="$(jq -r .base.ref <<<"$pr")"
+  PUSH_BRANCH="$(jq -r .head.ref <<<"$pr")"
+  BRANCH="linux-issue-runner/pr-$number"
+  # 前回の失敗で残したブランチは上書きしない(失敗のコメントで「残している」と案内しているため)
+  if git -C "$path" show-ref --verify --quiet "refs/heads/$BRANCH"; then
+    BRANCH="${BRANCH}-$(date +%Y%m%d%H%M%S)"
+  fi
+
+  FAIL_REASON="リポジトリの更新(git fetch)に失敗しました"
+  git_repo "$slug" -C "$path" fetch --quiet --prune origin >>"$logf" 2>&1 || return 1
+
+  FAIL_REASON="PR のブランチ $PUSH_BRANCH が見つかりませんでした"
+  START_REF="$(git -C "$path" rev-parse --verify --quiet "origin/$PUSH_BRANCH^{commit}")" || return 1
+
+  WT="$STATE_DIR/worktrees/${slug//\//__}/pr-$number"
+  git -C "$path" worktree remove --force "$WT" >/dev/null 2>&1 || true
+  rm -rf "$WT"
+  git -C "$path" worktree prune >/dev/null 2>&1 || true
+  mkdir -p "$(dirname "$WT")"
+
+  FAIL_REASON="作業用の worktree を作成できませんでした"
+  git -C "$path" worktree add --quiet -b "$BRANCH" "$WT" "$START_REF" >>"$logf" 2>&1 || return 1
   FAIL_REASON=""
 }
 
@@ -364,9 +424,95 @@ $4
 EOF
 }
 
+# PR の指摘を反映するときの指示
+pr_prompt() { # number title issue_text pr_body feedback_text
+  cat <<EOF
+あなたはこのリポジトリの Pull Request #$1 を修正します。PR に付いた指摘を反映してください。
+PR のコメント欄を通して、依頼者(この PR をレビューしている人)と対話しながら進めます。
+
+## 進め方
+
+- PR のブランチ $PUSH_BRANCH の最新をチェックアウト済みです(ローカルのブランチ名は $BRANCH)。
+  既存のコミットの上に、修正をコミットしてください。
+- rebase・amend・reset など、既存のコミットを書き換える操作はしないでください。
+  push は完了後に自動で行われます(force push はしません)。
+- 指摘のうち「前回の push より後」の印が付いたものが、主な対象です。印の無いものは対応済みのことが多いので、
+  コードを見て、まだ反映されていないものだけ対応してください。
+- 推測で実装しないでください。指摘の意図が読み取れない点、複数の解釈ができる点、影響の大きい設計判断があれば、
+  コードを書く前に outcome を "needs_input" にして質問してください。
+  質問は PR にコメントとして投稿され、依頼者が回答すると、このセッションの続きとして再開されます。
+- 質問は番号付きで具体的に書いてください。選択肢があるときは、推奨する案とその理由を添えてください。
+- 対話の相手は依頼者だけで、コメント以外の方法では答えられません。
+  確認したいことは必ず needs_input で返してください。
+- テストや lint があれば実行し、通る状態にしてください。
+- 修正を終えたら outcome を "completed" にし、message に今回の修正の要約(指摘ごとに何をしたか)を日本語で書いてください。
+  これが PR へのコメントになります。
+
+## PR のタイトル
+$2
+
+## 元の Issue
+$3
+
+## PR の説明
+$4
+
+## PR でのやり取りと指摘(古い順)
+$5
+EOF
+}
+
+# PR の指摘を時系列の文章にする。読むのは自分のものと runner のものだけ。
+# 解決済みのスレッドは REST では分からないため、since(PR のブランチの最新コミットの時刻)より後のものに印を付ける
+fetch_pr_feedback() { # slug number since_epoch comments_json
+  local slug="$1" number="$2" since="$3" reviews line_comments
+  reviews="$(gh_repo "$slug" --paginate "repos/$slug/pulls/$number/reviews?per_page=100" -q '.[]' | jq -s .)" || return 1
+  line_comments="$(gh_repo "$slug" --paginate "repos/$slug/pulls/$number/comments?per_page=100" -q '.[]' | jq -s .)" || return 1
+  jq -rn --argjson reviews "$reviews" --argjson lines "$line_comments" --argjson convo "$4" \
+    --arg me "$ME" --argjson since "$since" '
+    ( [$reviews[] | select(.user.login == $me and (.body // "") != "")
+        | {time: .submitted_at, human: true, who: "依頼者のレビュー(\(.state))", body: .body}]
+    + [$lines[] | select(.user.login == $me)
+        | {time: .created_at, human: true,
+           who: "依頼者の行コメント \(.path):\(.line // .original_line // "?")\(if .line == null then "(古い差分への指摘)" else "" end)",
+           body: .body}]
+    + [$convo[] | {time: .time, human: (.by != "runner"),
+           who: (if .by == "runner" then "linux-issue-runner(あなた)" else "依頼者のコメント" end),
+           body: .body}] )
+    | sort_by(.time)
+    | if length == 0 then "(まだありません)" else
+        map("### \(.time) \(.who)\(if .human and (.time | fromdateiso8601) > $since then " [前回の push より後]" else "" end)\n\n\(.body)")
+        | join("\n\n") end'
+}
+
+# PR の修正の指示を組み立てる(最初から始めるときと、前回のセッションを再開できないとき)
+build_pr_prompt() { # slug number comments_json
+  local slug="$1" number="$2" pr title pr_body issue_no issue issue_text="(紐づく Issue はありません)" since feedback
+  pr="$(gh_repo "$slug" "repos/$slug/pulls/$number")" || return 1
+  title="$(jq -r .title <<<"$pr")"
+  pr_body="$(jq -r '.body // ""' <<<"$pr")"
+  [[ -n "$pr_body" ]] || pr_body="(説明はありません)"
+
+  # 本文の Closes #N などから元の Issue を探す。指示として読むのは、自分が作成した Issue だけ
+  issue_no="$(jq -r 'first(.body // "" | match("(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)\\s+#([0-9]+)"; "i").captures[0].string) // empty' <<<"$pr")"
+  if [[ -n "$issue_no" ]] && issue="$(gh_repo "$slug" "repos/$slug/issues/$issue_no" 2>/dev/null)" &&
+    [[ "$(jq -r .user.login <<<"$issue")" == "$ME" ]]; then
+    issue_text="#$issue_no $(jq -r .title <<<"$issue")
+
+$(jq -r '.body // ""' <<<"$issue")
+
+### Issue でのやり取り
+$(format_comments "$(fetch_comments "$slug" "$issue_no" 2>/dev/null || echo '[]')")"
+  fi
+
+  since="$(git -C "$WT" log -1 --format=%ct "$START_REF" 2>/dev/null || echo 0)"
+  feedback="$(fetch_pr_feedback "$slug" "$number" "$since" "$3")" || return 1
+  pr_prompt "$number" "$title" "$issue_text" "$pr_body" "$feedback"
+}
+
 resume_prompt() { # comments_text
   cat <<EOF
-Issue の作成者から、次のコメントが届きました。これを踏まえて作業を続けてください。
+$(human_label)から、次のコメントが届きました。これを踏まえて作業を続けてください。
 進め方は最初の指示と同じです。回答が不十分で、まだ確認が必要なら、もう一度 needs_input で質問してください。
 
 $1
@@ -377,12 +523,13 @@ EOF
 # 戻り値: 0=成功、124=制限時間を超えた、それ以外=失敗
 run_claude() { # prompt logf [session_id]
   local prompt="$1" logf="$2" sid="${3:-}" out rc=0
-  local -a resume=()
+  local -a resume=() model=()
   [[ -n "$sid" ]] && resume=(--resume "$sid")
+  [[ -n "$MODEL" ]] && model=(--model "$MODEL")
   out="${logf%.log}-$(date +%H%M%S).json"
 
   log "Claude Code を実行: $WT ${sid:+(セッション $sid を再開)}" >>"$logf"
-  (cd "$WT" && timeout "${TIMEOUT_MINUTES}m" claude -p "$prompt" ${resume[@]+"${resume[@]}"} "${CLAUDE_ARGS[@]}" \
+  (cd "$WT" && timeout "${TIMEOUT_MINUTES}m" claude -p "$prompt" ${resume[@]+"${resume[@]}"} ${model[@]+"${model[@]}"} "${CLAUDE_ARGS[@]}" \
     --output-format json --json-schema "$RESULT_SCHEMA" </dev/null) >"$out" 2>>"$logf" || rc=$?
 
   # structured_output が無いとき(エラーや回答の拒否)は失敗として扱う
@@ -396,10 +543,16 @@ run_claude() { # prompt logf [session_id]
 }
 
 # ---------------------------------------------------------------- Claude Code 実行後の処理
-# 戻り値: 0=PR 作成、2=変更なし、3=質問して回答待ち、1=失敗(FAIL_REASON に理由)
+# 戻り値: 0=PR 作成(KIND=pr では push)、2=変更なし、3=質問して回答待ち、1=失敗(FAIL_REASON に理由)
 finish_run() { # path slug number title logf claude_rc
   local path="$1" slug="$2" number="$3" title="$4" logf="$5" crc="$6"
-  local commits asked pr_body pr
+  local commits asked pr_body pr noun retry
+  noun="$(kind_noun)"
+  if [[ "$KIND" == pr ]]; then
+    retry="指摘を補足して、PR にラベル \`$LABEL\` を付け直すと再実行されます。"
+  else
+    retry="内容を補足してラベル \`$LABEL\` を付け直すと、最初から再実行されます。"
+  fi
 
   # Claude Code の実行中にトークンが古くなっていれば作り直しておく
   # (以降の $(...) の中で作ったトークンは、このシェルに残らないため)
@@ -417,7 +570,7 @@ finish_run() { # path slug number title logf claude_rc
 
   # コミットされずに残った変更があれば保存する
   if [[ -n "$(git -C "$WT" status --porcelain 2>/dev/null)" ]]; then
-    if ! { git -C "$WT" add -A && git -C "$WT" commit --quiet -m "Issue #$number: 未コミットの変更を保存"; } >>"$logf" 2>&1; then
+    if ! { git -C "$WT" add -A && git -C "$WT" commit --quiet -m "$noun #$number: 未コミットの変更を保存"; } >>"$logf" 2>&1; then
       FAIL_REASON="残っていた変更をコミットできませんでした(git の user.name / user.email を確認してください)"
       cleanup_worktree "$path" "$WT" "$BRANCH" keep
       return 1
@@ -431,7 +584,7 @@ finish_run() { # path slug number title logf claude_rc
 $CL_MESSAGE
 
 ---
-この Issue にコメントで回答すると、続きから再開します(最初のコメントで再開するので、回答は 1 つのコメントにまとめてください)。
+この $noun にコメントで回答すると、続きから再開します(最初のコメントで再開するので、回答は 1 つのコメントにまとめてください)。
 中止するときはラベル \`$WAITING_LABEL\` を外してください。" mention)"
     if [[ -z "$asked" ]] || ! add_label "$slug" "$number" "$WAITING_LABEL"; then
       FAIL_REASON="質問の投稿か、ラベル $WAITING_LABEL の付与に失敗しました"
@@ -442,15 +595,20 @@ $CL_MESSAGE
     return 3
   fi
 
-  commits="$(git -C "$WT" rev-list --count "origin/$BASE..HEAD" 2>/dev/null || echo 0)"
+  commits="$(git -C "$WT" rev-list --count "$START_REF..HEAD" 2>/dev/null || echo 0)"
   if [[ "$commits" -eq 0 ]]; then
     comment "$slug" "$number" "🤖 変更は行いませんでした。
 
 ${CL_MESSAGE:-(Claude Code からの説明はありませんでした)}
 
-内容を補足してラベル \`$LABEL\` を付け直すと、最初から再実行されます。" >/dev/null
+$retry" >/dev/null
     cleanup_worktree "$path" "$WT" "$BRANCH" delete
     return 2
+  fi
+
+  if [[ "$KIND" == pr ]]; then
+    push_revision "$path" "$slug" "$number" "$logf"
+    return
   fi
 
   FAIL_REASON="ブランチの push に失敗しました。作業内容はこの端末のブランチ $BRANCH に残しています"
@@ -495,10 +653,38 @@ ${CL_MESSAGE:-(Claude Code からの説明はありませんでした)}
   return 0
 }
 
+# KIND=pr の finish_run の続き。積んだコミットを PR のブランチへ push し、PR に要約をコメントする。
+# force push はしないので、PR のブランチが作業中に進んでいたら失敗にしてローカルのブランチを残す
+push_revision() { # path slug number logf
+  local path="$1" slug="$2" number="$3" logf="$4"
+
+  FAIL_REASON="PR のブランチ $PUSH_BRANCH への push に失敗しました(作業中にブランチが更新された可能性があります)。作業内容はこの端末のブランチ $BRANCH に残しています"
+  git_repo "$slug" -C "$WT" push --quiet origin "HEAD:refs/heads/$PUSH_BRANCH" >>"$logf" 2>&1 || {
+    cleanup_worktree "$path" "$WT" "$BRANCH" keep
+    return 1
+  }
+  PR_URL="https://github.com/$slug/pull/$number"
+
+  # App の名義なら、自分に改めてレビューを依頼して通知を届ける(finish_run の PR 作成時と同じ)
+  if [[ -n "${REPO_TOKEN[$slug]}" ]]; then
+    gh_repo "$slug" "repos/$slug/pulls/$number/requested_reviewers" -f "reviewers[]=$ME" \
+      >/dev/null 2>>"$logf" || log "レビュー依頼に失敗: $PR_URL" >>"$logf"
+  fi
+
+  comment "$slug" "$number" "🤖 指摘を反映して push しました。
+
+${CL_MESSAGE:-(Claude Code からの説明はありませんでした)}
+
+さらに直すときは、指摘を書いてから PR にラベル \`$LABEL\` を付け直してください。" mention >/dev/null
+  cleanup_worktree "$path" "$WT" "$BRANCH" delete
+  FAIL_REASON=""
+  return 0
+}
+
 # 失敗で終えるときの片付け。前の回答待ちまでのコミットがあれば、ブランチだけ残す
 abandon_worktree() { # path
   local commits
-  commits="$(git -C "$WT" rev-list --count "origin/$BASE..HEAD" 2>/dev/null || echo 0)"
+  commits="$(git -C "$WT" rev-list --count "$START_REF..HEAD" 2>/dev/null || echo 0)"
   if [[ "$commits" -gt 0 ]]; then
     FAIL_REASON="$FAIL_REASON(途中までの作業は、この端末のブランチ $BRANCH に残しています)"
     cleanup_worktree "$1" "$WT" "$BRANCH" keep
@@ -509,11 +695,20 @@ abandon_worktree() { # path
 
 # finish_run の結果を Issue と実行履歴に残す
 report() { # slug number rc logf
-  local slug="$1" number="$2" rc="$3" logf="$4"
+  local slug="$1" number="$2" rc="$3" logf="$4" retry
+  if [[ "$KIND" == pr ]]; then
+    retry="原因を解消して PR にラベル \`$LABEL\` を付け直すと、再実行されます。"
+  else
+    retry="原因を解消してラベル \`$LABEL\` を付け直すと、最初から再実行されます。"
+  fi
   case $rc in
     0)
       log "完了: $slug#$number -> $PR_URL"
-      record "$slug" "$number" "pr_created"
+      if [[ "$KIND" == pr ]]; then
+        record "$slug" "$number" "pr_updated"
+      else
+        record "$slug" "$number" "pr_created"
+      fi
       ;;
     2)
       log "変更なし: $slug#$number"
@@ -529,7 +724,7 @@ report() { # slug number rc logf
 
 $FAIL_REASON
 
-原因を解消してラベル \`$LABEL\` を付け直すと、最初から再実行されます。ログはこの端末の \`$logf\` にあります。" mention >/dev/null
+${retry}ログはこの端末の \`$logf\` にあります。" mention >/dev/null
       record "$slug" "$number" "failed"
       ;;
   esac
@@ -542,6 +737,7 @@ handle_issue() { # path slug number
   local path="$1" slug="$2" number="$3"
   local issue title body author has_label logf comments rc=0
 
+  KIND="issue"
   repo_token_for "$slug"
   issue="$(gh_repo "$slug" "repos/$slug/issues/$number" 2>/dev/null)" || {
     log "Issue を取得できません: $slug#$number"
@@ -566,6 +762,7 @@ handle_issue() { # path slug number
   if [[ -e "$(session_file "$slug" "$number")" ]]; then
     drop_session "$slug" "$number"
     remove_label "$slug" "$number" "$WAITING_LABEL" || true
+    KIND="issue"
   fi
 
   mkdir -p "$STATE_DIR/logs"
@@ -586,23 +783,100 @@ handle_issue() { # path slug number
   return 0
 }
 
-# ---------------------------------------------------------------- 回答待ちの Issue
+# ---------------------------------------------------------------- トリガーのラベルが付いた PR
+# PR の指摘を反映して、PR のブランチに修正を積む。対象は、open で、同じリポジトリのブランチから出ていて、
+# 自分か App のボットが作った PR。戻り値は handle_issue と同じ
+handle_pr() { # path slug number
+  local path="$1" slug="$2" number="$3"
+  local pr title author head_repo state has_label logf comments prompt rc=0
+
+  KIND="pr"
+  repo_token_for "$slug"
+  pr="$(gh_repo "$slug" "repos/$slug/pulls/$number" 2>/dev/null)" || {
+    log "PR を取得できません: $slug#$number"
+    return 10
+  }
+  author="$(jq -r '.user.login' <<<"$pr")"
+  head_repo="$(jq -r '.head.repo.full_name // ""' <<<"$pr")"
+  state="$(jq -r '.state' <<<"$pr")"
+  has_label="$(jq -r --arg l "$LABEL" '[.labels[].name] | index($l) != null' <<<"$pr")"
+  if [[ "$state" != open || "$has_label" != true || "$head_repo" != "$slug" ]] ||
+    [[ "$author" != "$ME" && ( -z "$BOT_LOGIN" || "$author" != "$BOT_LOGIN" ) ]]; then
+    log "対象外のためスキップ: $slug#$number(PR)"
+    return 10
+  fi
+  title="$(jq -r '.title' <<<"$pr")"
+
+  # ラベルを外して着手を確定する。外せなければ二重実行を避けるため何もしない
+  if ! remove_label "$slug" "$number" "$LABEL"; then
+    log "ラベルを外せないためスキップ: $slug#$number(App かトークンの Issues 権限を確認)"
+    return 10
+  fi
+
+  # 回答待ちが残っていれば破棄して、改めて指摘を読み直す
+  if [[ -e "$(session_file "$slug" "$number")" ]]; then
+    drop_session "$slug" "$number"
+    remove_label "$slug" "$number" "$WAITING_LABEL" || true
+    KIND="pr"
+  fi
+
+  mkdir -p "$STATE_DIR/logs"
+  logf="$STATE_DIR/logs/${slug//\//__}-$number-$(date +%Y%m%d-%H%M%S).log"
+  PR_URL="" FAIL_REASON=""
+  log "PR 修正を開始: $slug#$number $title"
+
+  if prepare_pr_worktree "$path" "$slug" "$number" "$logf"; then
+    comment "$slug" "$number" "🤖 着手しました。PR のブランチ \`$PUSH_BRANCH\` に修正を積みます。" >/dev/null
+    comments="$(fetch_comments "$slug" "$number" 2>>"$logf")" || comments='[]'
+    SEEN_ID="$(last_comment_id "$comments")"
+    if prompt="$(build_pr_prompt "$slug" "$number" "$comments" 2>>"$logf")"; then
+      run_claude "$prompt" "$logf" || rc=$?
+      finish_run "$path" "$slug" "$number" "$title" "$logf" "$rc" || rc=$?
+    else
+      FAIL_REASON="PR の指摘を取得できませんでした"
+      abandon_worktree "$path"
+      rc=1
+    fi
+  else
+    rc=1
+  fi
+  report "$slug" "$number" "$rc" "$logf"
+  return 0
+}
+
+# ---------------------------------------------------------------- 回答待ちの Issue・PR
+# KIND に応じて作業場所を作る
+prepare_any_worktree() { # path slug number logf
+  if [[ "$KIND" == pr ]]; then prepare_pr_worktree "$@"; else prepare_worktree "$@"; fi
+}
+
+# KIND に応じて、最初から始めるときの指示を作る
+fresh_prompt() { # slug number title body comments_json
+  if [[ "$KIND" == pr ]]; then
+    build_pr_prompt "$1" "$2" "$5"
+  else
+    initial_prompt "$2" "$3" "$4" "$(format_comments "$5")"
+  fi
+}
+
 # 戻り値: 0=再開した、10=何もしなかった(処理件数に数えない)
 handle_waiting() { # session_file
-  local f="$1" slug number path issue state labels title body comments answers logf rc=0
+  local f="$1" slug number path issue state labels title body comments answers logf prompt rc=0
   slug="$(jq -r .repo "$f")"
   number="$(jq -r .issue "$f")"
   path="$(jq -r .path "$f")"
+  KIND="$(jq -r '.kind // "issue"' "$f")"
 
+  # PR も Issue の API で状態・ラベル・会話のコメントを扱える
   repo_token_for "$slug"
   issue="$(gh_repo "$slug" "repos/$slug/issues/$number" 2>/dev/null)" || {
-    log "Issue を取得できません: $slug#$number"
+    log "$(kind_noun) を取得できません: $slug#$number"
     return 10
   }
   state="$(jq -r .state <<<"$issue")"
   labels="$(jq -c '[.labels[].name]' <<<"$issue")"
 
-  # トリガーのラベルが付け直されていたら、最初からやり直す処理(handle_issue)に任せる
+  # トリガーのラベルが付け直されていたら、最初からやり直す処理(handle_issue / handle_pr)に任せる
   if jq -e --arg l "$LABEL" 'index($l) != null' <<<"$labels" >/dev/null; then
     return 10
   fi
@@ -612,7 +886,7 @@ handle_waiting() { # session_file
       log "[dry-run] 中止: $slug#$number"
       return 10
     fi
-    log "中止: $slug#$number(Issue が閉じられたか、待機ラベルが外された)"
+    log "中止: $slug#$number($(kind_noun) が閉じられたか、待機ラベルが外された)"
     drop_session "$slug" "$number"
     [[ "$state" == "open" ]] &&
       comment "$slug" "$number" "🤖 ラベル \`$WAITING_LABEL\` が外されたため、作業を中止しました。" >/dev/null
@@ -663,14 +937,28 @@ handle_waiting() { # session_file
     if [[ $rc -ne 0 && $rc -ne 124 ]]; then
       log "セッションを再開できないため、新しいセッションで続けます: $slug#$number" | tee -a "$logf"
       rc=0
-      run_claude "$(initial_prompt "$number" "$title" "$body" "$(format_comments "$comments")")" "$logf" || rc=$?
+      if prompt="$(fresh_prompt "$slug" "$number" "$title" "$body" "$comments" 2>>"$logf")"; then
+        run_claude "$prompt" "$logf" || rc=$?
+      else
+        rc=1
+      fi
     fi
     finish_run "$path" "$slug" "$number" "$title" "$logf" "$rc" || rc=$?
-  elif prepare_worktree "$path" "$slug" "$number" "$logf"; then
-    # 作業場所が消えていたら、向き先から作り直して最初から
-    comment "$slug" "$number" "🤖 回答を受け取りました。前回の作業場所が残っていないため、ブランチ \`$BRANCH\`(\`$BASE\` から作成)で作業し直します。" >/dev/null
-    run_claude "$(initial_prompt "$number" "$title" "$body" "$(format_comments "$comments")")" "$logf" || rc=$?
-    finish_run "$path" "$slug" "$number" "$title" "$logf" "$rc" || rc=$?
+  elif prepare_any_worktree "$path" "$slug" "$number" "$logf"; then
+    # 作業場所が消えていたら、作り直して最初から
+    if [[ "$KIND" == pr ]]; then
+      comment "$slug" "$number" "🤖 回答を受け取りました。前回の作業場所が残っていないため、PR のブランチ \`$PUSH_BRANCH\` の最新から作業し直します。" >/dev/null
+    else
+      comment "$slug" "$number" "🤖 回答を受け取りました。前回の作業場所が残っていないため、ブランチ \`$BRANCH\`(\`$BASE\` から作成)で作業し直します。" >/dev/null
+    fi
+    if prompt="$(fresh_prompt "$slug" "$number" "$title" "$body" "$comments" 2>>"$logf")"; then
+      run_claude "$prompt" "$logf" || rc=$?
+      finish_run "$path" "$slug" "$number" "$title" "$logf" "$rc" || rc=$?
+    else
+      FAIL_REASON="PR の指摘を取得できませんでした"
+      abandon_worktree "$path"
+      rc=1
+    fi
   else
     rc=1
   fi
@@ -680,7 +968,7 @@ handle_waiting() { # session_file
 
 # ---------------------------------------------------------------- run
 cmd_run() {
-  local c path slug numbers n f rc processed=0
+  local c path slug targets t n f rc processed=0
   declare -A seen=()
 
   for c in gh git jq flock timeout claude; do
@@ -697,7 +985,7 @@ cmd_run() {
   ME="$(gh api user -q .login 2>/dev/null)" || die "GitHub にログインできません(gh auth status を確認)"
   init_app
 
-  # 1. 回答待ちの Issue: 回答が届いていれば再開し、中止されていれば片付ける
+  # 1. 回答待ちの Issue・PR: 回答が届いていれば再開し、中止されていれば片付ける
   for f in "$STATE_DIR"/sessions/*.json; do
     [[ -e "$f" ]] || continue
     ((processed < MAX_ISSUES_PER_RUN)) || break
@@ -706,7 +994,9 @@ cmd_run() {
     [[ $rc -eq 10 ]] || processed=$((processed + 1))
   done
 
-  # 2. トリガーのラベルが付いた Issue: 最初から実行する
+  # 2. トリガーのラベルが付いた Issue(最初から実行する)と PR(指摘を反映する)。
+  # PR は App のボットが作ることもあるので、一覧では作成者を絞らず、jq で「自分の Issue」と
+  # 「自分かボットの PR」を選ぶ。細かい条件は handle_issue / handle_pr が確かめる
   while IFS= read -r path <&3; do
     ((processed < MAX_ISSUES_PER_RUN)) || break
     [[ -d "$path/.git" ]] || continue
@@ -715,17 +1005,26 @@ cmd_run() {
     seen[$slug]=1
 
     repo_token_for "$slug"
-    numbers="$(gh_repo "$slug" "repos/$slug/issues?state=open&labels=$(uri "$LABEL")&creator=$(uri "$ME")&sort=created&direction=asc&per_page=20" \
-      -q '.[] | select(.pull_request | not) | .number' 2>/dev/null)" || {
+    targets="$(gh_repo "$slug" "repos/$slug/issues?state=open&labels=$(uri "$LABEL")&sort=created&direction=asc&per_page=50" 2>/dev/null |
+      jq -r --arg me "$ME" --arg bot "$BOT_LOGIN" '.[]
+        | if .pull_request then select(.user.login == $me or ($bot != "" and .user.login == $bot)) | "\(.number):pr"
+          else select(.user.login == $me) | "\(.number):issue" end')" || {
       log "Issue 一覧を取得できません(App かトークンの対象外の可能性): $slug"
       continue
     }
 
-    for n in $numbers; do
+    for t in $targets; do
       ((processed < MAX_ISSUES_PER_RUN)) || break 2
+      n="${t%%:*}"
       rc=0
       if [[ $DRY_RUN -eq 1 ]]; then
-        log "[dry-run] 開始: $slug#$n ($path)"
+        if [[ "${t#*:}" == pr ]]; then
+          log "[dry-run] PR 修正: $slug#$n ($path)"
+        else
+          log "[dry-run] 開始: $slug#$n ($path)"
+        fi
+      elif [[ "${t#*:}" == pr ]]; then
+        handle_pr "$path" "$slug" "$n" || rc=$?
       else
         handle_issue "$path" "$slug" "$n" || rc=$?
       fi
@@ -733,7 +1032,7 @@ cmd_run() {
     done
   done 3< <(list_repos)
 
-  [[ $processed -gt 0 ]] || log "対象の Issue はありません"
+  [[ $processed -gt 0 ]] || log "対象の Issue・PR はありません"
 }
 
 # ---------------------------------------------------------------- status
@@ -757,10 +1056,10 @@ cmd_status() {
     [[ -n "$BOT_LOGIN" ]] && echo "GitHub App: $BOT_LOGIN(App をインストールしていないリポジトリでは自分のトークン)"
   fi
   echo
-  echo "== 回答待ちの Issue =="
+  echo "== 回答待ちの Issue・PR =="
   for f in "$STATE_DIR"/sessions/*.json; do
     [[ -e "$f" ]] || continue
-    jq -r '"https://github.com/\(.repo)/issues/\(.issue)\t質問: \(.asked_at)\tブランチ: \(.branch)"' "$f"
+    jq -r '"https://github.com/\(.repo)/\(if .kind == "pr" then "pull" else "issues" end)/\(.issue)\t質問: \(.asked_at)\tブランチ: \(.push_branch // .branch)"' "$f"
     found=1
   done
   [[ $found -eq 1 ]] || echo "(ありません)"
@@ -792,7 +1091,7 @@ cmd_install() {
     cat >"$CONFIG_FILE" <<'EOF'
 # linux-issue-runner の設定。行頭の # を外して値を変える。
 
-# 対象にする Issue のラベルと、回答を待っている間に付けるラベル
+# 対象にする Issue・PR のラベルと、回答を待っている間に付けるラベル
 #LABEL="claude"
 #WAITING_LABEL="claude-waiting"
 
@@ -805,6 +1104,9 @@ cmd_install() {
 # 1 回の実行で処理する Issue の数と、Claude Code 1 回の実行の制限時間(分)
 #MAX_ISSUES_PER_RUN=1
 #TIMEOUT_MINUTES=60
+
+# Claude Code のモデル。空にすると Claude Code の既定のモデルを使う
+#MODEL="claude-opus-5-6"
 
 # Claude Code に渡すオプション
 #CLAUDE_ARGS=(--permission-mode auto --permission-prompts none)

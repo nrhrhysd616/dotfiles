@@ -224,6 +224,9 @@ systemdのuserタイマーで動くため、Linux（この端末）専用です�
 Issueを**Claude Codeのセッション**として扱います。確認したいことがあると、推測で実装せずにIssueへ質問をコメントして止まり、
 コメントで答えると同じセッションの続きから再開します。答えが足りなければ、また質問が来ます。
 
+作られたPRを直してほしいときは、PRに指摘を書いて**PRにラベル`claude`を付けます**。
+runnerは指摘を反映したコミットを同じブランチへpushします（[PRの修正を頼む](#prの修正を頼む)）。
+
 ### Issueの状態
 
 ```mermaid
@@ -247,7 +250,39 @@ stateDiagram-v2
 - 実行を始めるとラベル`claude`を外します（同じIssueを二重に実行しないため）
 - 作業はIssueごとのworktree（ブランチ`claude/issue-<番号>`、`origin/develop`か、無ければデフォルトブランチから作る）で行います。
   回答待ちの間はworktreeとClaude Codeのセッションを残し、完了・中止で片付けます
-- 完了したあとでやり直すときも、ラベル`claude`を付け直します
+- 完了したあとで**最初からやり直す**ときも、Issueにラベル`claude`を付け直します。
+  新しいブランチ（`claude/issue-<番号>-<日時>`）で作り直し、PRも別に作ります。
+  できたPRを直してほしいだけなら、次の「PRの修正を頼む」を使います
+
+### PRの修正を頼む
+
+runnerが作ったPRに指摘を書いてから、**PRにラベル`claude`を付けます**。
+
+```mermaid
+stateDiagram-v2
+    state "修正" as running
+    state "回答待ち" as waiting
+    state "完了" as done
+    state "中止" as cancelled
+    [*] --> running: PRにラベル claude を付ける
+    running --> waiting: 確認事項がある（PRに質問し、ラベル claude-waiting を付ける）
+    running --> done: 修正した（同じブランチへ push し、PRに要約をコメント）
+    running --> done: 変更なし / 失敗（PRに説明をコメント）
+    waiting --> running: PRにコメントする（同じセッションを再開）
+    waiting --> running: PRにラベル claude を付け直す（指摘を読み直して最初から）
+    waiting --> cancelled: ラベル claude-waiting を外す / PRを閉じる
+    done --> [*]
+    cancelled --> [*]
+```
+
+- 対象は、自分かGitHub Appのボットが作った、同じリポジトリのブランチから出ているオープンなPRです（forkのPRは対象外）
+- Claude Codeに渡すのは、元のIssue（PR本文の`Closes #<番号>`から探す）の本文とやり取り、PRの説明、PRに付いた**自分の**
+  コメント・レビュー本文・行コメントです。PRのブランチの最新コミットより後の指摘には「前回のpushより後」の印を付けて渡します
+  （解決済みのスレッドはREST APIでは分からないため、印で新旧を区別します）
+- 既存のコミットの上に修正を積みます。rebaseやforce pushはしません。作業中にPRのブランチが更新されてpushできなかったときは、
+  失敗としてコメントし、作業内容をこの端末のブランチ`linux-issue-runner/pr-<番号>`（重なるときは末尾に日時が付く）に残します
+- 質問への答えは、**PRの会話欄**にコメントします（行コメントやレビューでは再開しません）
+- さらに直すときは、指摘を書いてから、もう一度PRにラベル`claude`を付けます
 
 ### 1回の実行（5分おき）
 
@@ -255,16 +290,16 @@ stateDiagram-v2
 flowchart TD
     A[タイマーが起動] --> B{前回の実行が動いている}
     B -- はい --> Z[何もしない]
-    B -- いいえ --> C[回答待ちのIssueを順に見る]
-    C --> D{Issueが閉じた / claude-waiting が外れた}
+    B -- いいえ --> C[回答待ちのIssue・PRを順に見る]
+    C --> D{Issue・PRが閉じた / claude-waiting が外れた}
     D -- はい --> E[中止して片付ける]
     D -- いいえ --> F{質問より後に自分のコメントがある}
     F -- はい --> G[claude-waiting を外して再開]
     F -- いいえ --> H[そのまま待つ]
-    E & G & H --> I[ラベル claude の付いたIssueを古い順に見て、最初から実行する]
+    E & G & H --> I[ラベル claude の付いたIssue・PRを古い順に見る<br/>Issueは最初から実行し、PRは指摘を反映する]
 ```
 
-回答待ちの再開と新しい実行を合わせて、1回に`MAX_ISSUES_PER_RUN`件（既定1件）まで処理します。
+回答待ちの再開・新しい実行・PRの修正を合わせて、1回に`MAX_ISSUES_PER_RUN`件（既定1件）まで処理します。
 
 ### 質問への答え方
 
@@ -285,7 +320,7 @@ flowchart TD
    - Appを使わない場合は、このトークンに対象のリポジトリと次の権限を含める。
      orgのリポジトリは、orgを持ち主にした別のトークンで扱う（[ほかの持ち主（org）のリポジトリ](#ほかの持ち主orgのリポジトリ)）
      - Contents: Read and write（pushするため）
-     - Pull requests: Read and write（PRを作るため）
+     - Pull requests: Read and write（PRを作り、PRのレビューと行コメントを読むため）
      - Issues: Read and write（ラベルを付け外しし、コメントするため）
 3. 対象のリポジトリを`ghq get`でcloneしておく（既定ではghqの管理下だけを探す。`REPO_ROOT`で変えられる）
 4. Claude Codeにログインし、`git config user.name`・`user.email`が設定されていることを確かめる
@@ -369,7 +404,7 @@ sequenceDiagram
 ```zsh
 linux-issue-runner install         # 設定ファイルとsystemdのユニットを作り、タイマーを有効にする
 linux-issue-runner run --dry-run   # 対象になるIssueを表示するだけ（何も変更しない）
-linux-issue-runner status          # タイマーの状態、GitHub操作の名義、回答待ちのIssue、直近10件の実行履歴
+linux-issue-runner status          # タイマーの状態、GitHub操作の名義、回答待ちのIssue・PR、直近10件の実行履歴
 linux-issue-runner run             # 定期実行を待たずに1回だけ実行する
 ```
 
@@ -388,13 +423,14 @@ systemctl --user disable --now linux-issue-runner.timer
 
 | 変数 | 既定値 | 説明 |
 | --- | --- | --- |
-| `LABEL` | `claude` | 対象にするIssueのラベル |
+| `LABEL` | `claude` | 対象にするIssue・PRのラベル |
 | `WAITING_LABEL` | `claude-waiting` | 回答を待っている間に付けるラベル。リポジトリに無ければ作る |
 | `REPO_ROOT` | 空 | リポジトリを探すフォルダ。空ならghqの管理下 |
 | `PREFERRED_BASE` | `develop` | PRの向き先。このブランチが無ければデフォルトブランチ |
 | `BRANCH_PREFIX` | `claude/issue-` | 作業ブランチ名の前に付ける文字列 |
-| `MAX_ISSUES_PER_RUN` | `1` | 1回の実行で処理するIssueの数（新しい実行と再開の合計） |
+| `MAX_ISSUES_PER_RUN` | `1` | 1回の実行で処理するIssue・PRの数（新しい実行・再開・PRの修正の合計） |
 | `TIMEOUT_MINUTES` | `60` | Claude Code 1回の実行の制限時間（分） |
+| `MODEL` | `claude-opus-5-6` | Claude Codeのモデル。空ならClaude Codeの既定のモデル |
 | `CLAUDE_ARGS` | `(--permission-mode auto --permission-prompts none)` | `claude -p`に渡すオプション |
 | `APP_CLIENT_ID` | 空 | GitHub AppのClient ID。空ならghに渡した自分のトークンで操作する |
 | `APP_PRIVATE_KEY` | `~/.config/linux-issue-runner/app.pem` | GitHub Appの秘密鍵 |
