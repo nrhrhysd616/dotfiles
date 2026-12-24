@@ -61,6 +61,10 @@
   # git pr ${branch-name} originの最新の$1ブランチへ、現在のブランチをリベースする (git fetch origin $1 && git rebase origin/$1)
   # git pullは使わない。pull.ff = onlyのため、現在のブランチが$1から分岐していると失敗する。ローカルの$1ブランチは更新しない
   pr = "!f(){ git fetch origin \"$1\" && git rebase \"origin/$1\";};f"
+  # git back ${branch-name} PRのマージ後に、ローカルの$1ブランチを最新化してから切り替える (git fetch origin $1:$1 && git switch $1)
+  # 切り替えてからpullすると、ファイルが一度古い内容に戻ってしまうため、先に最新化する
+  # チェックアウト中のブランチへのfetchは拒否されるので、すでに$1にいるときはpullする
+  back = "!f(){ : \"${1:?usage: git back <branch>}\"; if [ \"$(git branch --show-current)\" = \"$1\" ]; then git pull; else git fetch origin \"$1:$1\" && git switch \"$1\"; fi;};f"
 [init]
   defaultBranch = main
 [include]
