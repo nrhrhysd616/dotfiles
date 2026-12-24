@@ -236,7 +236,9 @@ print_info "  sudo launchctl start com.openssh.sshd"
 # SSH authorized_keys configuration
 mkdir -p $HOME/.ssh
 chmod 700 $HOME/.ssh
-if [[ -e $HOME/.ssh/authorized_keys && ! -L $HOME/.ssh/authorized_keys ]]; then
+# 再実行のたびに同じ内容のバックアップが増えないよう、差分があるときだけ残す
+if [[ -e $HOME/.ssh/authorized_keys && ! -L $HOME/.ssh/authorized_keys ]] \
+  && ! cmp -s $SCRIPT_DIR/ssh/authorized_keys $HOME/.ssh/authorized_keys; then
   backup_path="$HOME/.ssh/authorized_keys.bak.$(date +%Y%m%d%H%M%S)"
   cp $HOME/.ssh/authorized_keys $backup_path
   print_warning "Existing authorized_keys backed up to $backup_path"
@@ -277,8 +279,7 @@ if ! $HOME/.local/bin/gen-mac-git-signkey; then
 fi
 
 # iTerm2 shell integration install
-curl -sL https://iterm2.com/shell_integration/zsh -o $HOME/.iterm2_shell_integration.zsh
-print_success "iTerm2 shell integration installed"
+install_iterm2_shell_integration
 
 print_section "System Configuration"
 

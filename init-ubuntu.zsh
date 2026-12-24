@@ -458,8 +458,7 @@ fi
 
 # iTerm2 shell integration install
 # macOSのiTerm2からSSHで入ったときも、リモート側で読み込めば機能する
-curl -sL https://iterm2.com/shell_integration/zsh -o $HOME/.iterm2_shell_integration.zsh
-print_success "iTerm2 shell integration installed"
+install_iterm2_shell_integration
 
 print_section "System Configuration"
 if has_systemd; then

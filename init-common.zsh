@@ -218,6 +218,20 @@ function setup_aws_config() {
   fi
 }
 
+# iTerm2 shell integration
+# .zshrcが読み込むファイルなので、HTTPエラーのページや途中で切れた内容を置かないよう、
+# 一時ファイルへ取得し、成功したときだけ置き換える
+function install_iterm2_shell_integration() {
+  local dest=$HOME/.iterm2_shell_integration.zsh
+  local tmp=$(mktemp)
+  if curl -fsSL https://iterm2.com/shell_integration/zsh -o "$tmp" && cat "$tmp" > "$dest"; then
+    print_success "iTerm2 shell integration installed"
+  else
+    print_warning "Skipped iTerm2 shell integration (download failed)"
+  fi
+  rm -f "$tmp"
+}
+
 # ---------------------------------------------------------------------------
 # Agent shared configuration (Claude Code / Codex)
 # ---------------------------------------------------------------------------
@@ -311,6 +325,8 @@ function setup_agent_config() {
 
   link_config $SCRIPT_DIR/agents/AGENTS.md $HOME/.agents/AGENTS.md
   link_config $SCRIPT_DIR/agents/AGENTS.md $HOME/.codex/AGENTS.md
+  # claude-code/CLAUDE.md などが体系の説明として ~/.agents/README.md を指している
+  link_config $SCRIPT_DIR/agents/README.md $HOME/.agents/README.md
   link_config $SCRIPT_DIR/agents/rules $HOME/.agents/rules/shared
   link_config $SCRIPT_DIR/agents/rules $HOME/.claude/rules/shared
   link_config $SCRIPT_DIR/agents/knowledge $HOME/.agents/knowledge/shared
