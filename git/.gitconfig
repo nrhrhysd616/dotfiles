@@ -25,7 +25,7 @@
   # gitはgpg.ssh.programのチルダを展開しないため、programとuser.signingkeyは
   # 端末ごとの絶対パスとして、gen-mac-git-signkey・gen-linux-git-signkeyが
   # ~/.gitconfig.user.localへ書き込む（Linuxはprogramを使わず標準のssh-keygenで署名する）
-  # git log --show-signature でローカル検証するための署名者リスト（README参照）
+  # git log --show-signature でローカル検証するための署名者リスト（docs/mac.md・docs/ubuntu.md参照）
   allowedSignersFile = ~/.ssh/allowed_signers
 [filter "lfs"]
   required = true
