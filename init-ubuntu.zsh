@@ -4,7 +4,7 @@
 #
 # macOSからSSHで入って使う、コーディングエージェントが自走するための
 # ヘッドレスな開発環境を想定している（GUIのアプリ・フォント・エディタ設定は扱わない）。
-# 再実行しても同じ状態に収まる（冪等）。手順と背景はREADMEの「Ubuntu環境構築」節を参照。
+# 再実行しても同じ状態に収まる（冪等）。手順と背景はdocs/ubuntu.mdを参照。
 #
 # 一般ユーザーで実行する。root権限が要る操作だけを中でsudoする。
 # Ubuntuのパッケージは次の優先順で入れる（CLAUDE.mdの「パッケージマネージャーの使い分け」）:
@@ -211,7 +211,7 @@ ${APT_GET[@]} install -y docker-ce docker-ce-cli containerd.io docker-buildx-plu
   || print_error "Failed to install Docker Engine"
 
 # sudoなしでdockerを使えるようにする。dockerグループはroot相当の権限を持つ点に注意
-# （README「Ubuntu環境構築」節を参照）。反映には再ログインが要る
+# （docs/ubuntu.md「Dockerについて」節を参照）。反映には再ログインが要る
 if id -nG "$USER" | tr ' ' '\n' | grep -qx docker; then
   print_success "$USER is already in the docker group"
 else
@@ -326,14 +326,19 @@ setup_git_config
 setup_aws_config
 
 # GitHubとの通信(fetch・push・ghq get)はHTTPSで行い、認証にはghに渡した
-# fine-grained tokenを使う。SSHの認証鍵は置かない（README参照）。
+# fine-grained tokenを使う。SSHの認証鍵は置かない（docs/ubuntu.md「GitHubとの通信」節を参照）。
 # `gh auth setup-git`は~/.gitconfig（このリポジトリへのリンク）を書き換えるため使わず、
 # 同じ設定を端末ごとの~/.gitconfig.user.localへ書く。
-# 空の値で先に既定のヘルパーを打ち消し、ghだけが使われるようにする
+# 空の値で先に既定のヘルパーを打ち消し、ghだけが使われるようにする。
+# ヘルパーは本物のghではなく、持ち主ごとにトークンを切り替えるラッパー（bin/gh-owner-token）を指す。
+# ラッパーは持ち主をリポジトリのパスで判定するため、useHttpPathでパスをヘルパーへ渡す。
+# 直後のsetup_agent_configがghq getで取得するので、リンクはここで先に張る
+link_config $SCRIPT_DIR/bin/gh-owner-token $HOME/.local/bin/gh
 GIT_CREDENTIAL_KEY='credential.https://github.com.helper'
 git config --file $HOME/.gitconfig.user.local --unset-all $GIT_CREDENTIAL_KEY 2>/dev/null
 git config --file $HOME/.gitconfig.user.local --add $GIT_CREDENTIAL_KEY ''
-git config --file $HOME/.gitconfig.user.local --add $GIT_CREDENTIAL_KEY "!$(command -v gh) auth git-credential"
+git config --file $HOME/.gitconfig.user.local --add $GIT_CREDENTIAL_KEY "!$HOME/.local/bin/gh auth git-credential"
+git config --file $HOME/.gitconfig.user.local credential.https://github.com.useHttpPath true
 print_success "git uses gh for HTTPS authentication to github.com"
 
 setup_agent_config
@@ -343,6 +348,9 @@ setup_claude_code_config
 # $HOME/.local/bin is already on $PATH via zsh/.zshrc
 print_section "Custom Commands"
 link_config $SCRIPT_DIR/bin/gen-linux-git-signkey $HOME/.local/bin/gen-linux-git-signkey
+# リンクを張るだけで、定期実行は有効にしない。ghのトークンとClaude Codeのログインが
+# 済んでから、手で`linux-issue-runner install`を実行する（docs/ubuntu.md「linux-issue-runnerの使い方」）
+link_config $SCRIPT_DIR/bin/linux-issue-runner $HOME/.local/bin/linux-issue-runner
 
 # ---------------------------------------------------------------------------
 # SSH

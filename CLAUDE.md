@@ -2,10 +2,11 @@
 
 ## リポジトリ概要
 
-macOS開発環境のセットアップを管理する個人用dotfilesリポジトリ。
+macOSとUbuntuの開発環境のセットアップを管理する個人用dotfilesリポジトリ。
 シェル・Git・エディタ・コーディングエージェントの設定を中央管理し、基本的にはシンボリックリンクで配置する。
 
-人間向けの手順と各仕組みの背景はルートの`README.md`にある。
+人間向けの手順と各仕組みの背景は、OS別の手順書（`docs/mac.md`・`docs/ubuntu.md`）と、
+両OSに共通の仕組みを書いたルートの`README.md`にある。
 ここには編集時に守ることだけを書く。
 
 ## 編集時のルール
@@ -44,8 +45,8 @@ Ubuntuでは次の優先順位で選ぶ（Homebrewは使わない）。
 
 ### コミット署名・シークレット検査
 
-背景はそれぞれ`README.md`の「コミット署名とSSH認証（Secure Enclave）」節・「コミット署名（ed25519）」節と
-「シークレット検査（gitleaks）」節にある。
+背景はそれぞれ`docs/mac.md`の「コミット署名とSSH認証（Secure Enclave）」節・`docs/ubuntu.md`の「コミット署名（ed25519）」節と
+`README.md`の「シークレット検査（gitleaks）」節にある。
 
 - `git/allowed_signers`の古い鍵の行は消さない（消すと過去のコミットが検証できなくなる）
 - `gpg.ssh.program`と`user.signingkey`は`~/.gitconfig.user.local`に絶対パスで書く
@@ -90,4 +91,6 @@ Ubuntuでは次の優先順位で選ぶ（Homebrewは使わない）。
 - `vscode/settings.json`はVSCode Insiders・Cursorと共有する。`cursor/`・`vscode-insiders/`には`keybindings.json`しか置かない
 - `zed/keymap.json`は`vscode/keybindings.json`の独自キーを移植したもの。片方を変えたらもう片方も見直す
 - `code-server/`は拡張機能に依存しない設定のみで構成する
+- Ubuntuの`~/.local/bin/gh`は`bin/gh-owner-token`へのリンクで、本物のghを包むラッパー
+  （持ち主ごとにトークンを切り替える）。gitのcredential helperもこれを指すので、本物のghを直接指す設定を足さない
 - `.claude/`は`settings.json`のみ追跡する（planファイルはgit管理外）
