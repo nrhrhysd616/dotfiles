@@ -2,12 +2,12 @@
   "permissions": {
     "allow": [
       "WebSearch",
-      "Bash(git switch:*)",
-      "Bash(git checkout -b:*)",
-      "Bash(git add:*)",
-      "Bash(git commit:*)",
-      "Bash(git push:*)",
-      "Bash(gh pr create:*)"
+      "Bash(git switch *)",
+      "Bash(git checkout -b *)",
+      "Bash(git add *)",
+      "Bash(git commit *)",
+      "Bash(git push *)",
+      "Bash(gh pr create *)"
     ]
   },
   "enableAllProjectMcpServers": false

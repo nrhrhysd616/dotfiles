@@ -65,6 +65,8 @@ BOT_LOGIN="" # App のボットのログイン名。App を使わないときは
 declare -A REPO_TOKEN=() REPO_MINTED=()
 # prepare_worktree / load_session が設定する作業場所
 BASE="" BRANCH="" WT="" SESSION_ID=""
+# Claude Code に渡し終えた最後のコメントの ID。実行中に付いたコメントを、次の再開で漏れなく渡すために使う
+SEEN_ID=0
 # run_claude が設定する結果
 CL_OUTCOME="" CL_MESSAGE="" CL_SESSION=""
 
@@ -113,10 +115,11 @@ app_jwt() {
   printf '%s.%s.%s\n' "$header" "$payload" "$sig"
 }
 
-# JWT で GitHub API を呼ぶ。JWT は Bearer で渡す必要があるため gh ではなく curl を使う
+# JWT で GitHub API を呼ぶ。JWT は Bearer で渡す必要があるため gh ではなく curl を使う。
+# JWT は引数ではなく標準入力で渡す(引数はほかのユーザーからも ps で見えるため。printf は組み込みなので見えない)
 app_api() { # method path
-  curl -fsS -X "$1" "https://api.github.com$2" \
-    -H "Authorization: Bearer $(app_jwt)" \
+  printf 'Authorization: Bearer %s\n' "$(app_jwt)" | curl -fsS -X "$1" "https://api.github.com$2" \
+    -H @- \
     -H "Accept: application/vnd.github+json" \
     -H "X-GitHub-Api-Version: 2022-11-28"
 }
@@ -188,16 +191,20 @@ git_repo() { # slug git-args...
 }
 
 # ---------------------------------------------------------------- GitHub 操作(REST のみ)
-# 投稿できたらコメントの created_at を標準出力に返す。失敗しても止めない。
+# 投稿できたらコメントの created_at を標準出力に返す。失敗したら何も返さない(止めもしない)。
+# gh api は失敗したときも応答本文を標準出力に出すので、成功を確かめてから出力する。
 # mention を付けると、App の名義のときだけ先頭で自分を @メンションする(自分の名義では通知されないため)
 comment() { # slug number body [mention]
-  local body="$3"
+  local body="$3" created
   repo_token_for "$1"
   [[ "${4:-}" == mention && -n "${REPO_TOKEN[$1]}" ]] && body="@$ME $body"
-  gh_repo "$1" "repos/$1/issues/$2/comments" -f body="$body
+  if created="$(gh_repo "$1" "repos/$1/issues/$2/comments" -f body="$body
 
-$MARKER" -q .created_at 2>/dev/null ||
+$MARKER" -q .created_at 2>/dev/null)"; then
+    printf '%s\n' "$created"
+  else
     log "コメントの投稿に失敗: $1#$2" >&2
+  fi
 }
 
 add_label() { # slug number label
@@ -220,9 +227,14 @@ fetch_comments() { # slug number
   gh_repo "$1" --paginate "repos/$1/issues/$2/comments?per_page=100" -q '.[]' |
     jq -s --arg me "$ME" --arg bot "$BOT_LOGIN" --arg marker "$MARKER" '
       map(select(.user.login == $me or ($bot != "" and .user.login == $bot))
-        | {time: .created_at,
+        | {id: .id, time: .created_at,
            by: (if .user.login == $bot or (.body | contains($marker)) then "runner" else "human" end),
            body: (.body | split($marker) | join("") | sub("\\s+$"; ""))})'
+}
+
+# fetch_comments の結果のうち、最後のコメントの ID を返す(コメントが無ければ 0)
+last_comment_id() { # json
+  jq 'map(.id) | max // 0' <<<"$1"
 }
 
 # fetch_comments の結果をプロンプト用の文章にする
@@ -257,8 +269,9 @@ save_session() { # path slug number session_id asked_at
   mkdir -p "$STATE_DIR/sessions"
   jq -n --arg path "$1" --arg repo "$2" --argjson issue "$3" --arg session_id "$4" \
     --arg asked_at "$5" --arg base "$BASE" --arg branch "$BRANCH" --arg worktree "$WT" \
+    --argjson seen_id "$SEEN_ID" \
     '{repo: $repo, issue: $issue, path: $path, base: $base, branch: $branch,
-      worktree: $worktree, session_id: $session_id, asked_at: $asked_at}' \
+      worktree: $worktree, session_id: $session_id, asked_at: $asked_at, seen_id: $seen_id}' \
     >"$(session_file "$2" "$3")"
 }
 
@@ -523,6 +536,8 @@ $FAIL_REASON
 }
 
 # ---------------------------------------------------------------- トリガーのラベルが付いた Issue
+# 戻り値: 0=実行した、10=何もしなかった(処理件数に数えない。数えると、ラベルを外せない Issue が
+# 毎回上限を使い切り、後ろの Issue が処理されなくなる)
 handle_issue() { # path slug number
   local path="$1" slug="$2" number="$3"
   local issue title body author has_label logf comments rc=0
@@ -530,13 +545,13 @@ handle_issue() { # path slug number
   repo_token_for "$slug"
   issue="$(gh_repo "$slug" "repos/$slug/issues/$number" 2>/dev/null)" || {
     log "Issue を取得できません: $slug#$number"
-    return 0
+    return 10
   }
   author="$(jq -r '.user.login' <<<"$issue")"
   has_label="$(jq -r --arg l "$LABEL" '[.labels[].name] | index($l) != null' <<<"$issue")"
   if [[ "$author" != "$ME" || "$has_label" != "true" ]]; then
     log "対象外のためスキップ: $slug#$number"
-    return 0
+    return 10
   fi
   title="$(jq -r '.title' <<<"$issue")"
   body="$(jq -r '.body // ""' <<<"$issue")"
@@ -544,7 +559,7 @@ handle_issue() { # path slug number
   # ラベルを外して着手を確定する。外せなければ二重実行を避けるため何もしない
   if ! remove_label "$slug" "$number" "$LABEL"; then
     log "ラベルを外せないためスキップ: $slug#$number(App かトークンの Issues 権限を確認)"
-    return 0
+    return 10
   fi
 
   # 回答待ちが残っていれば破棄して、最初からやり直す
@@ -561,12 +576,14 @@ handle_issue() { # path slug number
   if prepare_worktree "$path" "$slug" "$number" "$logf"; then
     comment "$slug" "$number" "🤖 着手しました。ブランチ \`$BRANCH\`(\`$BASE\` から作成)で作業します。" >/dev/null
     comments="$(fetch_comments "$slug" "$number" 2>>"$logf")" || comments='[]'
+    SEEN_ID="$(last_comment_id "$comments")"
     run_claude "$(initial_prompt "$number" "$title" "$body" "$(format_comments "$comments")")" "$logf" || rc=$?
     finish_run "$path" "$slug" "$number" "$title" "$logf" "$rc" || rc=$?
   else
     rc=1
   fi
   report "$slug" "$number" "$rc" "$logf"
+  return 0
 }
 
 # ---------------------------------------------------------------- 回答待ちの Issue
@@ -608,7 +625,12 @@ handle_waiting() { # session_file
     log "コメントを取得できません: $slug#$number"
     return 10
   }
-  answers="$(jq --arg t "$(jq -r .asked_at "$f")" 'map(select(.by == "human" and .time > $t))' <<<"$comments")"
+  # 再開するのは、質問より後に自分のコメントが付いたとき。渡すのは、前回までに渡していない自分のコメントすべて
+  # (Claude Code の実行中、質問より前に書かれたコメントも含める)。
+  # seen_id が無いのは、この項目を足す前の版が残した状態。質問より後のコメントだけを渡す
+  answers="$(jq --slurpfile s "$f" '$s[0] as $s | map(select(.by == "human"))
+    | if any(.time > $s.asked_at) then map(select(if $s.seen_id then .id > $s.seen_id else .time > $s.asked_at end))
+      else [] end' <<<"$comments")"
   [[ "$(jq length <<<"$answers")" -gt 0 ]] || return 10
 
   if [[ $DRY_RUN -eq 1 ]]; then
@@ -623,6 +645,7 @@ handle_waiting() { # session_file
   title="$(jq -r '.title' <<<"$issue")"
   body="$(jq -r '.body // ""' <<<"$issue")"
   load_session "$f"
+  SEEN_ID="$(last_comment_id "$comments")"
   rm -f "$f"
   mkdir -p "$STATE_DIR/logs"
   logf="$STATE_DIR/logs/${slug//\//__}-$number-$(date +%Y%m%d-%H%M%S).log"
@@ -700,12 +723,13 @@ cmd_run() {
 
     for n in $numbers; do
       ((processed < MAX_ISSUES_PER_RUN)) || break 2
+      rc=0
       if [[ $DRY_RUN -eq 1 ]]; then
         log "[dry-run] 開始: $slug#$n ($path)"
       else
-        handle_issue "$path" "$slug" "$n"
+        handle_issue "$path" "$slug" "$n" || rc=$?
       fi
-      processed=$((processed + 1))
+      [[ $rc -eq 10 ]] || processed=$((processed + 1))
     done
   done 3< <(list_repos)
 
@@ -834,7 +858,11 @@ EOF
 # ---------------------------------------------------------------- main
 case "${1:-run}" in
   run)
-    [[ "${2:-}" == "--dry-run" ]] && DRY_RUN=1
+    # 打ち間違えた --dry-run が本番の実行にならないよう、知らないオプションでは何もしない
+    for arg in "${@:2}"; do
+      [[ "$arg" == "--dry-run" ]] || die "不明なオプション: $arg(run で使えるのは --dry-run だけ)"
+      DRY_RUN=1
+    done
     cmd_run
     ;;
   status) cmd_status ;;

@@ -149,10 +149,12 @@ flowchart LR
    `init-ubuntu.zsh`が`credential.https://github.com.useHttpPath`を`true`にしてパスを渡させている
 2. `-R`・`--repo`の値
 3. `gh api`のパス（`repos/<owner>/…`・`orgs/<owner>`）
-4. `gh repo clone|view|fork <owner>/<repo>`・`gh repo list <owner>`
-5. カレントディレクトリのgitリポジトリの`origin`
+4. `gh repo view <owner>/<repo>`のように`gh repo`へ渡したリポジトリ（`clone`・`create`・`edit`なども同じ）・`gh repo list <owner>`
+5. `gh pr`・`gh issue`へ番号の代わりに渡したURL
+6. カレントディレクトリのgitリポジトリの`origin`
 
 `GH_TOKEN`か`GITHUB_TOKEN`が既に設定されていれば、ラッパーは何もせずそちらを使います。
+`gh auth login`・`gh auth status`など（`git-credential`以外の`gh auth`）は、常に既定のトークンを対象にします。
 
 1. [設定画面](https://github.com/settings/personal-access-tokens/new)で、Resource ownerにorgを選んでトークンを作る。
    リポジトリと権限の選び方は上と同じ
@@ -268,6 +270,8 @@ flowchart TD
 
 - **1つのコメントにまとめて答えます。** 質問より後に付いた最初のコメントで再開するため、
   分けて書くと2つ目以降は次の質問の後回しになります
+- 再開するときは、まだ渡していない自分のコメントをすべて渡します。Claude Codeの作業中（質問の前）に書いた補足も含みます。
+  ただし、質問せずに完了したときは渡す機会がないため、作業中のコメントは読まれません
 - 答えた内容はClaude Codeのセッションにそのまま渡ります。セッションを再開できないとき（Claude Codeの履歴が消えたなど）は、
   Issueの本文とやり取りをすべて渡して新しいセッションで続けます
 - 指示として読むのは**Issueの本文と自分のコメントだけ**です。他人のコメントは読みません

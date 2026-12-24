@@ -1,7 +1,8 @@
 # Please copy and use this file, do not use symbolic link.
 #
-# user.signingkey と gpg.ssh.program は端末ごとに絶対パスが変わるため、
-# gen-mac-git-signkey が自動で書き込む（手で書かなくてよい）
+# 次の項目は端末ごとに変わるため、自動で書き込まれる（手で書かなくてよい）
+#   macOS : user.signingkey と gpg.ssh.program（gen-mac-git-signkey）
+#   Ubuntu: user.signingkey（gen-linux-git-signkey）、GitHubの認証に使うcredentialの設定（init-ubuntu.zsh）
 [user]
   name = # Full Name
   email = # GitHub email address

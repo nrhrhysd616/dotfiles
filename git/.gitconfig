@@ -58,8 +58,9 @@
 [alias]
   # git alias git aliasの一覧確認
   alias = !git config --get-regexp 'alias\\.' | sed 's/alias\\.\\([^ ]*\\) \\(.*\\)/\\1\\\t => \\2/' | sort
-  # git pr ${branch-name} originから$1ブランチをpullし、現在のブランチを最新の$1ブランチへリベースする (git pull origin $1 && git rebase $1)
-  pr = "!f(){ git pull origin $1 && git rebase $1;};f"
+  # git pr ${branch-name} originの最新の$1ブランチへ、現在のブランチをリベースする (git fetch origin $1 && git rebase origin/$1)
+  # git pullは使わない。pull.ff = onlyのため、現在のブランチが$1から分岐していると失敗する。ローカルの$1ブランチは更新しない
+  pr = "!f(){ git fetch origin \"$1\" && git rebase \"origin/$1\";};f"
 [init]
   defaultBranch = main
 [include]

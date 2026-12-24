@@ -73,14 +73,42 @@ owner_from_args() {
       done
       ;;
     repo)
-      # 最初の位置引数を見る(オプションの値を位置引数と取り違えないよう、- で始まるものは飛ばすだけ)
-      for arg in "${args[@]:2}"; do
-        [[ "$arg" == -* ]] && continue
+      # 最初の位置引数を見る。オプションの値を位置引数と取り違えないよう、値を取るオプションは値ごと飛ばす
+      for ((i = 2; i < ${#args[@]}; i++)); do
+        arg="${args[i]}"
+        case "$arg" in
+          -[bdghlLpqrstu] | --add-topic | --branch | --default-branch | --description | --fork-name | \
+            --gitignore | --hash-algorithm | --homepage | --jq | --json | --language | --license | --limit | \
+            --org | --remote | --remote-name | --remove-topic | --source | --squash-merge-commit-message | \
+            --team | --template | --topic | --upstream-remote-name | --visibility)
+            i=$((i + 1))
+            continue
+            ;;
+          -*) continue ;;
+        esac
         case "${args[1]:-}" in
-          clone | view | fork) owner_of_repo "$arg" && return 0 ;;
+          archive | clone | create | delete | edit | fork | set-default | sync | unarchive | view)
+            owner_of_repo "$arg" && return 0
+            ;;
           list) [[ "$arg" =~ ^[^/]+$ ]] && printf '%s\n' "$arg" && return 0 ;;
         esac
         break
+      done
+      ;;
+    pr | issue)
+      # 番号の代わりに渡された URL を見る。本文などに書いた URL と取り違えないよう、文章を取るオプションの値は飛ばす
+      for ((i = 2; i < ${#args[@]}; i++)); do
+        arg="${args[i]}"
+        case "$arg" in
+          -b | --body | -t | --title | --subject | --comment)
+            i=$((i + 1))
+            continue
+            ;;
+        esac
+        if [[ "$arg" =~ ^https://github\.com/([^/]+)/[^/]+/(pull|issues)/[0-9]+ ]]; then
+          printf '%s\n' "${BASH_REMATCH[1]}"
+          return 0
+        fi
       done
       ;;
   esac
@@ -101,6 +129,12 @@ GH="$(real_gh)" || {
 }
 
 if [[ -n "${GH_TOKEN:-}" || -n "${GITHUB_TOKEN:-}" ]]; then
+  exec "$GH" "$@"
+fi
+
+# gh auth(login・status・refresh など)が扱うのは gh に保存する既定のトークン。
+# GH_TOKEN があると gh はそちらを優先して保存済みのトークンを操作できないため、渡さない
+if [[ "${1:-}" == auth && "${2:-}" != git-credential ]]; then
   exec "$GH" "$@"
 fi
 

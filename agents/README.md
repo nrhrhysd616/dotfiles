@@ -29,10 +29,11 @@ Claude Code と Codex の両方から使う共有資産を置く。エージェ�
 
 ## 配置
 
-`init-mac.zsh` が張る symlink:
+`init-mac.zsh`・`init-ubuntu.zsh`（共通部分の `init-common.zsh`）が張る symlink:
 
 ```
 ~/.agents/AGENTS.md        -> agents/AGENTS.md          （~/.codex/AGENTS.md からも）
+~/.agents/README.md        -> agents/README.md
 ~/.agents/rules/shared     -> agents/rules              （~/.claude/rules/shared からも）
 ~/.agents/knowledge/shared -> agents/knowledge
 ~/.agents/rules/private     -> agent-knowledge-private/rules     （~/.claude/rules/private からも）
@@ -49,7 +50,8 @@ Claude Code と Codex の両方から使う共有資産を置く。エージェ�
 書かれていないため。claude.ai から同期されるスキルも、これで `~/.claude/skills/synced/`
 （リポジトリの外）に置かれる。
 
-新しいスキルを作ったら、その端末ではリンクを手で張り、他の端末では `init-mac.zsh` を再実行する。
+新しいスキルを作ったら、その端末ではリンクを手で張り、他の端末では初期化スクリプト
+（`init-mac.zsh`・`init-ubuntu.zsh`）を再実行する。
 手順は `knowledge` スキルにある。
 
 `~/.claude/` 側は `~/.agents/` を経由せずリポジトリを直接指す。symlink を二段にすると

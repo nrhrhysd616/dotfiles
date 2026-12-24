@@ -89,7 +89,7 @@ ln -s "<実体のディレクトリ>" ~/.claude/skills/<name>
 ln -s "<実体のディレクトリ>" ~/.agents/skills/<name>
 ```
 
-他の端末では `init-mac.zsh` の再実行でリンクされる。
+他の端末では `init-mac.zsh`（Ubuntu では `init-ubuntu.zsh`）の再実行でリンクされる。
 shared と private で同じ名前のスキルを作らないこと（リンクは片方しか張れない）。
 
 frontmatter の `description` に「いつ起動すべきか / すべきでないか」を具体的に書く。
