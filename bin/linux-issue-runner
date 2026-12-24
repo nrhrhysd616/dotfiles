@@ -39,8 +39,9 @@ BRANCH_PREFIX="claude/issue-"
 MAX_ISSUES_PER_RUN=1           # 1 回の実行で処理する Issue の上限(開始と再開の合計)
 TIMEOUT_MINUTES=60             # Claude Code 1 回の実行の制限時間
 CLAUDE_ARGS=(--permission-mode auto --permission-prompts none)
-# GitHub App の Client ID と秘密鍵。設定するとコメント・ラベル・PR を App の名義で書き込み、
-# 自分を @メンションして通知を届ける。空なら書き込みも自分の名義(通知は届かない)
+# GitHub App の Client ID と秘密鍵。設定すると、App をインストールしたリポジトリでは
+# GitHub の操作(読み取り・コメント・ラベル・push・PR)をすべて App で行い、自分を @メンションして
+# 通知を届ける。空なら gh に保存した自分のトークンで行う(通知は届かない)
 APP_CLIENT_ID=""
 APP_PRIVATE_KEY="$HOME/.config/linux-issue-runner/app.pem"
 
@@ -59,8 +60,9 @@ FAIL_REASON=""
 PR_URL=""
 ME=""
 BOT_LOGIN="" # App のボットのログイン名。App を使わないときは空
-# 書き込み用トークンのキャッシュ(writer_for が設定する)。WRITER_TOKEN が空なら自分の名義
-WRITER_SLUG="" WRITER_TOKEN="" WRITER_MINTED=0
+# リポジトリ用トークン(App のインストールトークン)のキャッシュ。repo_token_for が設定する。
+# 値が空のリポジトリは、App を使わず自分のトークンで操作する
+declare -A REPO_TOKEN=() REPO_MINTED=()
 # prepare_worktree / load_session が設定する作業場所
 BASE="" BRANCH="" WT="" SESSION_ID=""
 # run_claude が設定する結果
@@ -93,8 +95,11 @@ repo_slug() {
 }
 
 # ---------------------------------------------------------------- GitHub App
-# 読み取りと git push は gh に渡した自分のトークンで行い、書き込み(コメント・ラベル・PR)だけを
-# App の名義にする。App の名義なら自分への @メンションとレビュー依頼が通知として届く
+# App をインストールしたリポジトリでは、GitHub の操作(Issue・コメントの読み取り、コメント・ラベル、
+# git fetch・push、PR の作成とレビュー依頼)をすべて App のインストールトークンで行う。
+# 扱うリポジトリごとに揃えるものを App のインストールと権限だけにするため。
+# App の名義なら、自分への @メンションとレビュー依頼が通知として届く。
+# 自分のログイン名の取得(gh api user)だけは App では行えないので、自分のトークンで行う
 
 b64url() { openssl base64 -A | tr '+/' '-_' | tr -d '='; }
 
@@ -121,11 +126,11 @@ init_app() {
   local slug
   [[ -n "$APP_CLIENT_ID" ]] || return 0
   if [[ ! -r "$APP_PRIVATE_KEY" ]]; then
-    log "GitHub App の秘密鍵を読めないため、自分の名義で書き込みます: $APP_PRIVATE_KEY" >&2
+    log "GitHub App の秘密鍵を読めないため、自分のトークンで操作します: $APP_PRIVATE_KEY" >&2
   elif ! command -v openssl >/dev/null 2>&1 || ! command -v curl >/dev/null 2>&1; then
-    log "openssl か curl が無いため、自分の名義で書き込みます" >&2
+    log "openssl か curl が無いため、自分のトークンで操作します" >&2
   elif ! slug="$(app_api GET /app 2>/dev/null | jq -er .slug)"; then
-    log "GitHub App として認証できないため、自分の名義で書き込みます(APP_CLIENT_ID と秘密鍵を確認)" >&2
+    log "GitHub App として認証できないため、自分のトークンで操作します(APP_CLIENT_ID と秘密鍵を確認)" >&2
   else
     BOT_LOGIN="${slug}[bot]"
     return 0
@@ -133,32 +138,52 @@ init_app() {
   APP_CLIENT_ID=""
 }
 
-# リポジトリへの書き込みに使うトークンを WRITER_TOKEN に入れる(空なら自分の名義)。
-# トークンの有効期限は 1 時間なので、45 分たったら作り直す
-writer_for() { # slug
-  local now inst
+# リポジトリ用トークンを REPO_TOKEN[slug] に入れる(空なら自分のトークンで操作する)。
+# トークンの有効期限は 1 時間なので、45 分たったら作り直す。App が使えなかった結果も同じ間だけ覚えておき、
+# 「インストールされていない」のログが 1 回の実行で何度も出ないようにする。
+# $(...) の中で呼ぶと結果が親のシェルに残らないので、各リポジトリの処理の入口で先に呼んでおく
+repo_token_for() { # slug
+  local now inst token=""
   now="$(date +%s)"
-  [[ "$WRITER_SLUG" == "$1" && $((now - WRITER_MINTED)) -lt 2700 ]] && return 0
-  WRITER_SLUG="$1" WRITER_TOKEN="" WRITER_MINTED="$now"
+  [[ -n "${REPO_MINTED[$1]:-}" && $((now - REPO_MINTED[$1])) -lt 2700 ]] && return 0
+  REPO_MINTED[$1]="$now"
+  REPO_TOKEN[$1]=""
   [[ -n "$BOT_LOGIN" ]] || return 0
   if ! inst="$(app_api GET "/repos/$1/installation" 2>/dev/null | jq -er .id)"; then
-    log "GitHub App がインストールされていないため、自分の名義で書き込みます: $1" >&2
+    log "GitHub App がインストールされていないため、自分のトークンで操作します: $1" >&2
     return 0
   fi
-  WRITER_TOKEN="$(app_api POST "/app/installations/$inst/access_tokens" 2>/dev/null | jq -r '.token // ""')" ||
-    WRITER_TOKEN=""
-  [[ -n "$WRITER_TOKEN" ]] || log "GitHub App のトークンを発行できないため、自分の名義で書き込みます: $1" >&2
+  token="$(app_api POST "/app/installations/$inst/access_tokens" 2>/dev/null | jq -r '.token // ""')" || token=""
+  [[ -n "$token" ]] || log "GitHub App のトークンを発行できないため、自分のトークンで操作します: $1" >&2
+  REPO_TOKEN[$1]="$token"
 }
 
-# 書き込み用の gh api
-gh_write() { # slug gh-api-args...
+# リポジトリへの gh api。App のトークンがあればそれで、無ければ自分のトークンで呼ぶ
+gh_repo() { # slug gh-api-args...
   local slug="$1"
   shift
-  writer_for "$slug"
-  if [[ -n "$WRITER_TOKEN" ]]; then
-    GH_TOKEN="$WRITER_TOKEN" gh api "$@"
+  repo_token_for "$slug"
+  if [[ -n "${REPO_TOKEN[$slug]}" ]]; then
+    GH_TOKEN="${REPO_TOKEN[$slug]}" gh api "$@"
   else
     gh api "$@"
+  fi
+}
+
+# リポジトリへの git(fetch・push)。App のトークンがあれば、ユーザーの credential helper を
+# 空の値で打ち消してから、トークンを返すだけの helper を渡す。トークンは引数ではなく環境変数で渡す
+# (引数はほかのユーザーからも ps で見えるため)。origin が SSH の URL なら helper は使われず、今までどおり自分の鍵になる
+git_repo() { # slug git-args...
+  local slug="$1"
+  shift
+  repo_token_for "$slug"
+  if [[ -n "${REPO_TOKEN[$slug]}" ]]; then
+    # shellcheck disable=SC2016 # $1 と $RUNNER_GIT_TOKEN は helper を実行するシェルで展開する
+    RUNNER_GIT_TOKEN="${REPO_TOKEN[$slug]}" git -c credential.helper= \
+      -c 'credential.helper=!f() { test "$1" = get && printf "username=x-access-token\npassword=%s\n" "$RUNNER_GIT_TOKEN"; }; f' \
+      "$@"
+  else
+    git "$@"
   fi
 }
 
@@ -167,32 +192,32 @@ gh_write() { # slug gh-api-args...
 # mention を付けると、App の名義のときだけ先頭で自分を @メンションする(自分の名義では通知されないため)
 comment() { # slug number body [mention]
   local body="$3"
-  writer_for "$1"
-  [[ "${4:-}" == mention && -n "$WRITER_TOKEN" ]] && body="@$ME $body"
-  gh_write "$1" "repos/$1/issues/$2/comments" -f body="$body
+  repo_token_for "$1"
+  [[ "${4:-}" == mention && -n "${REPO_TOKEN[$1]}" ]] && body="@$ME $body"
+  gh_repo "$1" "repos/$1/issues/$2/comments" -f body="$body
 
 $MARKER" -q .created_at 2>/dev/null ||
     log "コメントの投稿に失敗: $1#$2" >&2
 }
 
 add_label() { # slug number label
-  gh_write "$1" "repos/$1/issues/$2/labels" -f "labels[]=$3" >/dev/null 2>&1
+  gh_repo "$1" "repos/$1/issues/$2/labels" -f "labels[]=$3" >/dev/null 2>&1
 }
 
 remove_label() { # slug number label
-  gh_write "$1" -X DELETE "repos/$1/issues/$2/labels/$(uri "$3")" >/dev/null 2>&1
+  gh_repo "$1" -X DELETE "repos/$1/issues/$2/labels/$(uri "$3")" >/dev/null 2>&1
 }
 
 ensure_label() { # slug label
-  gh api "repos/$1/labels/$(uri "$2")" >/dev/null 2>&1 ||
-    gh_write "$1" "repos/$1/labels" -f name="$2" -f color=fbca04 \
+  gh_repo "$1" "repos/$1/labels/$(uri "$2")" >/dev/null 2>&1 ||
+    gh_repo "$1" "repos/$1/labels" -f name="$2" -f color=fbca04 \
       -f description="linux-issue-runner が回答を待っている" >/dev/null 2>&1 || true
 }
 
 # 自分と runner のコメントを時系列の JSON 配列で返す。他人のコメントは指示に含めないため捨てる。
 # by は runner(App のボット、または印あり)か human(自分で、印なし)
 fetch_comments() { # slug number
-  gh api --paginate "repos/$1/issues/$2/comments?per_page=100" -q '.[]' |
+  gh_repo "$1" --paginate "repos/$1/issues/$2/comments?per_page=100" -q '.[]' |
     jq -s --arg me "$ME" --arg bot "$BOT_LOGIN" --arg marker "$MARKER" '
       map(select(.user.login == $me or ($bot != "" and .user.login == $bot))
         | {time: .created_at,
@@ -218,7 +243,7 @@ pick_base() { # path slug
   if git -C "$1" show-ref --verify --quiet "refs/remotes/origin/$PREFERRED_BASE"; then
     printf '%s\n' "$PREFERRED_BASE"
   else
-    gh api "repos/$2" -q .default_branch
+    gh_repo "$2" "repos/$2" -q .default_branch
   fi
 }
 
@@ -261,7 +286,7 @@ prepare_worktree() { # path slug number logf
   local path="$1" slug="$2" number="$3" logf="$4"
 
   FAIL_REASON="リポジトリの更新(git fetch)に失敗しました"
-  git -C "$path" fetch --quiet --prune origin >>"$logf" 2>&1 || return 1
+  git_repo "$slug" -C "$path" fetch --quiet --prune origin >>"$logf" 2>&1 || return 1
 
   FAIL_REASON="PR の向き先ブランチを決められませんでした"
   BASE="$(pick_base "$path" "$slug" 2>>"$logf")" || return 1
@@ -365,7 +390,7 @@ finish_run() { # path slug number title logf claude_rc
 
   # Claude Code の実行中にトークンが古くなっていれば作り直しておく
   # (以降の $(...) の中で作ったトークンは、このシェルに残らないため)
-  writer_for "$slug"
+  repo_token_for "$slug"
 
   if [[ $crc -ne 0 ]]; then
     if [[ $crc -eq 124 ]]; then
@@ -416,7 +441,7 @@ ${CL_MESSAGE:-(Claude Code からの説明はありませんでした)}
   fi
 
   FAIL_REASON="ブランチの push に失敗しました。作業内容はこの端末のブランチ $BRANCH に残しています"
-  git -C "$WT" push --quiet -u origin "$BRANCH" >>"$logf" 2>&1 || {
+  git_repo "$slug" -C "$WT" push --quiet -u origin "$BRANCH" >>"$logf" 2>&1 || {
     cleanup_worktree "$path" "$WT" "$BRANCH" keep
     return 1
   }
@@ -432,10 +457,10 @@ ${CL_MESSAGE:-(Claude Code からの説明はありませんでした)}
   FAIL_REASON="PR の作成に失敗しました。ブランチ $BRANCH は push 済みです"
   # 失敗したとき gh は標準エラーに "Validation Failed" としか出さず、理由は標準出力の応答本文にあるので、
   # 本文もログに残す
-  pr="$(gh_write "$slug" "repos/$slug/pulls" -f title="$title (#$number)" -f head="$BRANCH" \
+  pr="$(gh_repo "$slug" "repos/$slug/pulls" -f title="$title (#$number)" -f head="$BRANCH" \
     -f base="$BASE" -f body="$pr_body" -F draft=true -q '[.number, .html_url] | @tsv' 2>>"$logf")" || {
     printf '%s\n' "$pr" >>"$logf"
-    pr="$(gh_write "$slug" "repos/$slug/pulls" -f title="$title (#$number)" -f head="$BRANCH" \
+    pr="$(gh_repo "$slug" "repos/$slug/pulls" -f title="$title (#$number)" -f head="$BRANCH" \
       -f base="$BASE" -f body="$pr_body" -q '[.number, .html_url] | @tsv' 2>>"$logf")" || {
       printf '%s\n' "$pr" >>"$logf"
       cleanup_worktree "$path" "$WT" "$BRANCH" delete
@@ -446,8 +471,8 @@ ${CL_MESSAGE:-(Claude Code からの説明はありませんでした)}
 
   # App の名義の PR なら、自分をレビュアーにしてレビュー依頼の通知を届ける
   # (自分の名義の PR では、作成者を自分のレビュアーにできない)
-  if [[ -n "$WRITER_TOKEN" ]]; then
-    gh_write "$slug" "repos/$slug/pulls/${pr%%$'\t'*}/requested_reviewers" -f "reviewers[]=$ME" \
+  if [[ -n "${REPO_TOKEN[$slug]}" ]]; then
+    gh_repo "$slug" "repos/$slug/pulls/${pr%%$'\t'*}/requested_reviewers" -f "reviewers[]=$ME" \
       >/dev/null 2>>"$logf" || log "レビュー依頼に失敗: $PR_URL" >>"$logf"
   fi
 
@@ -502,7 +527,8 @@ handle_issue() { # path slug number
   local path="$1" slug="$2" number="$3"
   local issue title body author has_label logf comments rc=0
 
-  issue="$(gh api "repos/$slug/issues/$number" 2>/dev/null)" || {
+  repo_token_for "$slug"
+  issue="$(gh_repo "$slug" "repos/$slug/issues/$number" 2>/dev/null)" || {
     log "Issue を取得できません: $slug#$number"
     return 0
   }
@@ -517,7 +543,7 @@ handle_issue() { # path slug number
 
   # ラベルを外して着手を確定する。外せなければ二重実行を避けるため何もしない
   if ! remove_label "$slug" "$number" "$LABEL"; then
-    log "ラベルを外せないためスキップ: $slug#$number(トークンの Issues 権限を確認)"
+    log "ラベルを外せないためスキップ: $slug#$number(App かトークンの Issues 権限を確認)"
     return 0
   fi
 
@@ -551,7 +577,8 @@ handle_waiting() { # session_file
   number="$(jq -r .issue "$f")"
   path="$(jq -r .path "$f")"
 
-  issue="$(gh api "repos/$slug/issues/$number" 2>/dev/null)" || {
+  repo_token_for "$slug"
+  issue="$(gh_repo "$slug" "repos/$slug/issues/$number" 2>/dev/null)" || {
     log "Issue を取得できません: $slug#$number"
     return 10
   }
@@ -664,9 +691,10 @@ cmd_run() {
     [[ -z "${seen[$slug]:-}" ]] || continue
     seen[$slug]=1
 
-    numbers="$(gh api "repos/$slug/issues?state=open&labels=$(uri "$LABEL")&creator=$(uri "$ME")&sort=created&direction=asc&per_page=20" \
+    repo_token_for "$slug"
+    numbers="$(gh_repo "$slug" "repos/$slug/issues?state=open&labels=$(uri "$LABEL")&creator=$(uri "$ME")&sort=created&direction=asc&per_page=20" \
       -q '.[] | select(.pull_request | not) | .number' 2>/dev/null)" || {
-      log "Issue 一覧を取得できません(トークンの対象外の可能性): $slug"
+      log "Issue 一覧を取得できません(App かトークンの対象外の可能性): $slug"
       continue
     }
 
@@ -697,12 +725,12 @@ cmd_status() {
     echo "待機中です"
   fi
   echo
-  echo "== 書き込みの名義 =="
+  echo "== GitHub 操作の名義 =="
   if [[ -z "$APP_CLIENT_ID" ]]; then
-    echo "自分(GitHub App は未設定のため、質問や PR の通知は届きません)"
+    echo "自分のトークン(GitHub App は未設定のため、質問や PR の通知は届きません)"
   else
     init_app 2>&1
-    [[ -n "$BOT_LOGIN" ]] && echo "GitHub App: $BOT_LOGIN(App をインストールしていないリポジトリでは自分)"
+    [[ -n "$BOT_LOGIN" ]] && echo "GitHub App: $BOT_LOGIN(App をインストールしていないリポジトリでは自分のトークン)"
   fi
   echo
   echo "== 回答待ちの Issue =="
@@ -757,8 +785,9 @@ cmd_install() {
 # Claude Code に渡すオプション
 #CLAUDE_ARGS=(--permission-mode auto --permission-prompts none)
 
-# GitHub App の Client ID と秘密鍵のパス。設定すると、コメント・ラベル・PR を App の名義で書き込み、
-# 自分を @メンションして GitHub Mobile などに通知を届ける
+# GitHub App の Client ID と秘密鍵のパス。設定すると、App をインストールしたリポジトリでは
+# GitHub の操作(読み取り・コメント・ラベル・push・PR)を App で行い、自分を @メンションして
+# GitHub Mobile などに通知を届ける
 #APP_CLIENT_ID=""
 #APP_PRIVATE_KEY="$HOME/.config/linux-issue-runner/app.pem"
 EOF

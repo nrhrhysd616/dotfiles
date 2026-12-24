@@ -274,50 +274,66 @@ flowchart TD
 
 ### 準備
 
-1. ghに渡すfine-grained tokenに、対象のリポジトリと次の権限を含める
-   （[GitHubとの通信（fine-grained token）](#githubとの通信fine-grained-token)）
-   - Contents: Read and write（pushするため）
-   - Pull requests: Read and write（PRを作るため）
-   - Issues: Read and write（ラベルを付け外しし、コメントするため）
+1. GitHub Appを用意し、対象のリポジトリにインストールする（次の節）。
+   runnerはAppをインストールしたリポジトリでのGitHubの操作を、すべてAppで行う
+2. ghにfine-grained tokenを渡しておく（[GitHubとの通信（fine-grained token）](#githubとの通信fine-grained-token)）。
+   runnerがこのトークンで行うのは、自分のログイン名の取得（`gh api user`）だけなので、対象のリポジトリへの権限は要らない
+   - Appを使わない場合は、このトークンに対象のリポジトリと次の権限を含める。
+     orgのリポジトリは、orgを持ち主にした別のトークンで扱う（[ほかの持ち主（org）のリポジトリ](#ほかの持ち主orgのリポジトリ)）
+     - Contents: Read and write（pushするため）
+     - Pull requests: Read and write（PRを作るため）
+     - Issues: Read and write（ラベルを付け外しし、コメントするため）
+3. 対象のリポジトリを`ghq get`でcloneしておく（既定ではghqの管理下だけを探す。`REPO_ROOT`で変えられる）
+4. Claude Codeにログインし、`git config user.name`・`user.email`が設定されていることを確かめる
 
-   orgのリポジトリは、orgを持ち主にした別のトークンで扱う
-   （[ほかの持ち主（org）のリポジトリ](#ほかの持ち主orgのリポジトリ)）。
-   runnerは`~/.local/bin/gh`のラッパーを通るので、トークンを置けば設定の変更は要らない。
-   通知を受け取るなら、次の節のGitHub Appもorgにインストールする
-2. 対象のリポジトリを`ghq get`でcloneしておく（既定ではghqの管理下だけを探す。`REPO_ROOT`で変えられる）
-3. Claude Codeにログインし、`git config user.name`・`user.email`が設定されていることを確かめる
-4. 質問やPRの通知を受け取るなら、GitHub Appを用意する（次の節）
-
-### 通知を受け取る（GitHub App）
+### GitHub Appで操作する（通知）
 
 gh に渡したトークンで書き込むと、コメントもPRも**自分の操作**になり、自分には通知されません。
 またGitHub Mobileのプッシュ通知は、メンション・アサイン・レビュー依頼・デプロイ承認依頼に限られます。
 
-そこで、自分用のGitHub Appを作って`APP_CLIENT_ID`を設定すると、コメント・ラベル・PRの作成を**Appのボットの名義**で行います。
+そこで、自分用のGitHub Appを作って`APP_CLIENT_ID`を設定すると、runnerはAppをインストールしたリポジトリで
+**GitHubの操作をすべてAppのボットの名義**で行います（Issueとコメントの読み取り、コメント・ラベル、`git fetch`・`git push`、PRの作成）。
 質問・PR作成・失敗のコメントで自分を`@`メンションし、PRでは自分にレビューを依頼するため、GitHub Mobileに通知が届きます。
 PRがボットの名義になるので、自分でApproveもできます。
+扱うリポジトリごとに揃えるものが、Appのインストールと権限だけになります（fine-grained tokenの権限は要らない）。
+
+Claude Code（`claude -p`）は開発とローカルのコミットだけを行い、pushとPRの作成はrunnerが行います。
+コミットの作成者と署名は手元のgitの設定のままで、pushだけがボットの名義になります。
 
 ```mermaid
 sequenceDiagram
     participant R as linux-issue-runner
+    participant C as claude -p
     participant G as GitHub
     participant M as GitHub Mobile
     R->>R: 秘密鍵でJWTを作る（10分有効）
-    R->>G: リポジトリのinstallationを調べ、インストールトークンを発行（1時間有効）
-    R->>G: ボットの名義で質問をコメント（@自分）
-    G-->>M: メンションの通知
-    Note over R,G: Issueの読み取りとgit pushは、今までどおり gh の自分のトークンで行う
+    R->>G: リポジトリのinstallationを調べ、インストールトークンを発行（1時間有効、45分で作り直す）
+    R->>G: Issueとコメントを読み、ラベルを外して着手をコメント（ボット）
+    R->>C: worktreeで実行
+    C-->>R: コミットと結果（完了 / 質問）
+    alt 質問
+        R->>G: 質問をコメント（ボット、@自分）
+        G-->>M: メンションの通知
+    else 完了
+        R->>G: git push・ドラフトPRの作成・自分へのレビュー依頼（ボット）
+        G-->>M: レビュー依頼の通知
+    end
 ```
 
 1. [GitHub Appの作成画面](https://github.com/settings/apps/new)で、次のとおりAppを作る
    - GitHub App name: 任意（ボットの名前になる）
    - Homepage URL: 任意（このリポジトリのURLなど）
    - Webhook: **Active のチェックを外す**（使わない）
-   - Repository permissions: **Issues** と **Pull requests** を Read and write（Metadata は自動で Read-only になる）。
-     Contents は付けない（pushは自分のトークンで行う）
-   - Where can this GitHub App be installed?: Only on this account
+   - Repository permissions: **Contents**・**Issues**・**Pull requests** を Read and write（Metadata は自動で Read-only になる）。
+     GitHub Actionsの定義（`.github/workflows/`）を変える作業もさせるなら、**Workflows** も Read and write にする
+     （無いと、その変更のpushが拒否される）
+   - Where can this GitHub App be installed?: 自分のリポジトリだけなら Only on this account。
+     orgのリポジトリにも使うなら Any account にし、orgのオーナーにインストールしてもらう
+     （Only on this account のAppは、作った持ち主にしかインストールできない）
 2. 作成後の画面で **Client ID** を控え、**Generate a private key** で秘密鍵（`.pem`）をダウンロードする
-3. 左の **Install App** から自分のアカウントへインストールし、runnerに扱わせるリポジトリだけを選ぶ
+3. 左の **Install App** から自分のアカウントへインストールし、**runnerに扱わせるリポジトリだけを選ぶ**
+   （All repositories にしない。Appはpushの権限を持つため）。orgのリポジトリも同様に選んでもらう。
+   あとからAppの権限を増やしたときは、インストール先（自分のアカウントとorg）で新しい権限の承認が要る
 4. 秘密鍵をUbuntuへ置き、設定ファイルにClient IDを書く
 
     ```zsh
@@ -327,7 +343,7 @@ sequenceDiagram
     # Ubuntuで実行
     chmod 600 ~/.config/linux-issue-runner/app.pem
     echo 'APP_CLIENT_ID="<Client ID>"' >> ~/.config/linux-issue-runner/config
-    linux-issue-runner status   # 「書き込みの名義」に GitHub App: <app-name>[bot] と出れば完了
+    linux-issue-runner status   # 「GitHub 操作の名義」に GitHub App: <app-name>[bot] と出れば完了
     ```
 
     ダウンロードした秘密鍵はmacOSから消しておく
@@ -335,10 +351,11 @@ sequenceDiagram
 
 補足:
 
-- Appをインストールしていないリポジトリや、秘密鍵を読めないときは、自分の名義で書き込みます（通知は届きません）
+- Appをインストールしていないリポジトリや、秘密鍵を読めないときは、ghに渡した自分のトークンで操作します（通知は届きません）
 - 秘密鍵は、同じユーザーで動く`claude -p`からも読めます（ghのトークンと同じ）。Claude Codeの`deny`の`Read(**/*.pem)`で
   Readツールからは読めませんが、シェル経由の読み取りまでは防げません。漏れたときの被害の上限は、
-  インストール先のリポジトリでのIssueとPRへの書き込みです。疑わしいときはAppの設定画面で鍵を削除し、作り直します
+  インストール先のリポジトリでのpush（ブランチの書き換え）と、IssueとPRへの書き込みです。
+  インストール先を絞るのはこのためです。疑わしいときはAppの設定画面で鍵を削除し、作り直します
 
 ### インストールと確認
 
@@ -348,7 +365,7 @@ sequenceDiagram
 ```zsh
 linux-issue-runner install         # 設定ファイルとsystemdのユニットを作り、タイマーを有効にする
 linux-issue-runner run --dry-run   # 対象になるIssueを表示するだけ（何も変更しない）
-linux-issue-runner status          # タイマーの状態、書き込みの名義、回答待ちのIssue、直近10件の実行履歴
+linux-issue-runner status          # タイマーの状態、GitHub操作の名義、回答待ちのIssue、直近10件の実行履歴
 linux-issue-runner run             # 定期実行を待たずに1回だけ実行する
 ```
 
@@ -375,7 +392,7 @@ systemctl --user disable --now linux-issue-runner.timer
 | `MAX_ISSUES_PER_RUN` | `1` | 1回の実行で処理するIssueの数（新しい実行と再開の合計） |
 | `TIMEOUT_MINUTES` | `60` | Claude Code 1回の実行の制限時間（分） |
 | `CLAUDE_ARGS` | `(--permission-mode auto --permission-prompts none)` | `claude -p`に渡すオプション |
-| `APP_CLIENT_ID` | 空 | GitHub AppのClient ID。空なら自分の名義で書き込む |
+| `APP_CLIENT_ID` | 空 | GitHub AppのClient ID。空ならghに渡した自分のトークンで操作する |
 | `APP_PRIVATE_KEY` | `~/.config/linux-issue-runner/app.pem` | GitHub Appの秘密鍵 |
 
 設定ファイルと状態の置き場は、環境変数`LINUX_ISSUE_RUNNER_CONFIG`・`LINUX_ISSUE_RUNNER_STATE`で変えられます。
