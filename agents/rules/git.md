@@ -35,6 +35,20 @@ Conventional Commits 形式で書く。
 - `git add .` は使わず、ファイルを個別に指定する。.env・秘密鍵・APIキーが混ざっていたら中断して知らせる
 - PR本文には `## Summary` と `## Test plan` を入れる
 
+## マージ後にベースブランチへ戻る流れ
+
+PRのマージ後は、`git switch <base>` → `git pull` の順にしない。
+ファイルが一度古い内容に戻り、エディタの再読み込みや再ビルドが走るため。
+**切り替える前に**ローカルのベースブランチを最新化する。
+
+```sh
+git fetch origin <base>:<base> && git switch <base>
+```
+
+- すでにベースブランチにいるときは fetch が拒否されるので、`git pull` を使う
+- non-fast-forward で拒否されたら、ローカルのベースブランチに独自のコミットがある。
+  `+` や `--force` で上書きせず、内容を確認して知らせる
+
 ## タグ
 
 - タグは `git tag -a <name> -m "<message>"` で注釈付きタグとして打つ。
