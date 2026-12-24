@@ -739,7 +739,7 @@ SSHの認証鍵を置かないのは、端末の中で動くエージェント�
 - Repository permissions: 作業に要るものだけを付ける。目安は次のとおり
   - Contents: Read and write
   - Pull requests: Read and write
-  - Issues: Read and write（`create-tasks`スキルを使う場合）
+  - Issues: Read and write（`create-tasks`スキルや[linux-issue-runner](#linux-issue-runnerの使い方)を使う場合）
   - Workflows: Read and write（GitHub Actionsの定義を編集させる場合）
 - 有効期限を設定し、切れたら作り直して同じ手順で渡し直す
 
@@ -809,3 +809,97 @@ macOSと鍵のパスとgitconfigの構造は同じで、違うのは鍵の置き
 **`docker`グループはroot相当の権限**を持つため、この端末で動くエージェントは事実上rootで操作できます。
 エージェント用の使い捨てに近い端末という前提での選択です。避けたい場合は
 [rootlessモード](https://docs.docker.com/engine/security/rootless/)への切り替えを検討してください。
+
+### linux-issue-runnerの使い方
+
+`linux-issue-runner`は、この端末にcloneしてあるリポジトリのGitHub Issueを5分おきに確認し、
+**自分が作成してラベル`claude`を付けたIssue**をClaude Codeに実装させて、ドラフトPRを作るコマンドです。
+systemdのuserタイマーで動くため、Linux（この端末）専用です。
+
+#### 処理の流れ
+
+```text
+Issueにラベル claude を付ける（GitHub上で手作業）
+  │
+  ▼ 5分おきにタイマーが起動（前回の実行中なら何もしない）
+ghq管理下のリポジトリを順に見て、対象のIssueを古い順に1件選ぶ
+  │
+  ▼ ラベルを外して着手を確定（外せなければスキップ。二重実行を防ぐため）
+Issueに「着手しました」とコメント
+  │
+  ▼ origin/develop（無ければデフォルトブランチ）から
+  │ ブランチ claude/issue-<番号> の worktree を作る
+claude -p にIssueのタイトルと本文を渡して実装させる（制限時間60分）
+  │
+  ├─ コミットあり → push → ドラフトPRを作成 → IssueにPRのURLをコメント
+  ├─ コミットなし → 「変更は行いませんでした」とClaudeの説明をコメント
+  └─ 失敗         → 理由とログの場所をコメント
+```
+
+どの結果でもラベルは外れたままになります。**やり直すときはラベルを付け直します。**
+
+#### 準備
+
+1. ghに渡すfine-grained tokenに、対象のリポジトリと次の権限を含める
+   （[GitHubとの通信（fine-grained token）](#githubとの通信fine-grained-token)）
+   - Contents: Read and write（pushするため）
+   - Pull requests: Read and write（PRを作るため）
+   - Issues: Read and write（ラベルを外し、コメントするため）
+2. 対象のリポジトリを`ghq get`でcloneしておく（既定ではghqの管理下だけを探す。`REPO_ROOT`で変えられる）
+3. Claude Codeにログインし、`git config user.name`・`user.email`が設定されていることを確かめる
+
+#### インストールと確認
+
+`init-ubuntu.zsh`は`~/.local/bin/linux-issue-runner`へリンクを張るだけで、定期実行は有効にしません。
+準備が済んだら、ターミナルで次を実行します。
+
+```zsh
+linux-issue-runner install         # 設定ファイルとsystemdのユニットを作り、タイマーを有効にする
+linux-issue-runner run --dry-run   # 対象になるIssueを表示するだけ（何も変更しない）
+linux-issue-runner status          # タイマーの状態と直近10件の実行履歴
+linux-issue-runner run             # 定期実行を待たずに1回だけ実行する
+```
+
+`install`はログアウト中もタイマーが動くよう`loginctl enable-linger`を実行します。
+権限が足りないとsudoのパスワードを聞かれます。
+
+止めるときは次を実行します。
+
+```zsh
+systemctl --user disable --now linux-issue-runner.timer
+```
+
+#### 設定
+
+`~/.config/linux-issue-runner/config`（`install`が雛形を作る）で上書きします。中身はbashとして読み込まれます。
+
+| 変数 | 既定値 | 説明 |
+| --- | --- | --- |
+| `LABEL` | `claude` | 対象にするIssueのラベル |
+| `REPO_ROOT` | 空 | リポジトリを探すフォルダ。空ならghqの管理下 |
+| `PREFERRED_BASE` | `develop` | PRの向き先。このブランチが無ければデフォルトブランチ |
+| `BRANCH_PREFIX` | `claude/issue-` | 作業ブランチ名の前に付ける文字列 |
+| `MAX_ISSUES_PER_RUN` | `1` | 1回の実行で処理するIssueの数 |
+| `TIMEOUT_MINUTES` | `60` | Issue 1件あたりの制限時間（分） |
+| `CLAUDE_ARGS` | `(--permission-mode auto --permission-prompts none)` | `claude -p`に渡すオプション |
+
+設定ファイルと状態の置き場は、環境変数`LINUX_ISSUE_RUNNER_CONFIG`・`LINUX_ISSUE_RUNNER_STATE`で変えられます。
+
+#### ファイルの置き場
+
+| パス | 中身 |
+| --- | --- |
+| `~/.config/linux-issue-runner/config` | 設定 |
+| `~/.config/systemd/user/linux-issue-runner.{service,timer}` | `install`が書き出すユニット |
+| `~/.local/state/linux-issue-runner/runs.jsonl` | 実行履歴（`status`が表示する） |
+| `~/.local/state/linux-issue-runner/logs/` | Issueごとのログと、Claude Codeの出力（JSON） |
+| `~/.local/state/linux-issue-runner/worktrees/` | 作業中のworktree（終われば消える） |
+
+タイマーから起動したときの標準出力は`journalctl --user -u linux-issue-runner.service`で見られます。
+
+補足:
+
+- **Issueの本文はそのままClaude Codeへの指示になります。** 他人が書いたIssueを対象にすると、
+  その人がこの端末のエージェントを操作できてしまうため、トークンの持ち主が作成したIssueだけを対象にしています
+- 権限の確認はauto modeの自動判定に任せ、判定で止まった操作は人に聞かずに拒否されます（`--permission-prompts none`）
+- pushに失敗したときは、作業内容をこの端末のローカルブランチに残します。PRの作成に失敗したときは、ブランチはpush済みです
