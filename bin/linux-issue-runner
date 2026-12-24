@@ -430,12 +430,17 @@ ${CL_MESSAGE:-(Claude Code からの説明はありませんでした)}
 
   # ドラフト PR を作れないリポジトリ(無料プランの private など)では、通常の PR にする
   FAIL_REASON="PR の作成に失敗しました。ブランチ $BRANCH は push 済みです"
+  # 失敗したとき gh は標準エラーに "Validation Failed" としか出さず、理由は標準出力の応答本文にあるので、
+  # 本文もログに残す
   pr="$(gh_write "$slug" "repos/$slug/pulls" -f title="$title (#$number)" -f head="$BRANCH" \
-    -f base="$BASE" -f body="$pr_body" -F draft=true -q '[.number, .html_url] | @tsv' 2>>"$logf")" ||
+    -f base="$BASE" -f body="$pr_body" -F draft=true -q '[.number, .html_url] | @tsv' 2>>"$logf")" || {
+    printf '%s\n' "$pr" >>"$logf"
     pr="$(gh_write "$slug" "repos/$slug/pulls" -f title="$title (#$number)" -f head="$BRANCH" \
       -f base="$BASE" -f body="$pr_body" -q '[.number, .html_url] | @tsv' 2>>"$logf")" || {
-    cleanup_worktree "$path" "$WT" "$BRANCH" delete
-    return 1
+      printf '%s\n' "$pr" >>"$logf"
+      cleanup_worktree "$path" "$WT" "$BRANCH" delete
+      return 1
+    }
   }
   PR_URL="${pr#*$'\t'}"
 
