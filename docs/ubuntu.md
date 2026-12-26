@@ -208,6 +208,27 @@ macOSと鍵のパスとgitconfigの構造は同じで、違うのは鍵の置き
   Claude Codeの`deny`に`Read(**/id_git_sign)`を入れてありますが、シェル経由の読み取りまでは防げません。
   漏れても署名を偽造されるだけで、リポジトリへの書き込みはできません（認証鍵として登録しないため）
 
+## Claude Codeのリモートコントロール
+
+[リモートコントロール](https://code.claude.com/docs/en/remote-control)は、この端末で動いているClaude Codeのセッションを、
+claude.aiやスマートフォンのアプリから操作する機能です。
+`init-ubuntu.zsh`が有効にするかを確認し、`y`と答えると、対話セッションが起動時に自動で接続するようになります。
+既定は無効で、有効にしていない間は再実行のたびに確認します。
+
+`~/.claude/settings.json`はmacOSと共有しているため、設定は管理設定のドロップイン
+`/etc/claude-code/managed-settings.d/10-remote-control.json`として、この端末だけに置きます。
+
+- 管理設定はユーザー設定より優先されるので、`/config`でオフにしても無効にならない。
+  無効に戻すには、ファイルを消してClaude Codeを起動し直す
+
+  ```zsh
+  sudo rm /etc/claude-code/managed-settings.d/10-remote-control.json
+  ```
+
+- 特定のリポジトリだけ止めるなら、その`.claude/settings.local.json`に`"remoteControlAtStartup": false`と書く
+- claude.aiのアカウントでのログインが要る（APIキーでは使えない）
+- 接続できるのは`claude`のプロセスが動いている間だけ。SSHを切ったあとも操作したいなら、tmuxの中で起動する
+
 ## Dockerについて
 
 `init-ubuntu.zsh`は、sudo無しでdockerを使えるよう、ユーザーを`docker`グループへ追加します。

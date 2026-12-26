@@ -344,6 +344,36 @@ print_success "git uses gh for HTTPS authentication to github.com"
 setup_agent_config
 setup_claude_code_config
 
+# Claude Codeのリモートコントロール（任意）
+# ~/.claude/settings.jsonはmacOSと共有しているため、この端末だけで有効にする設定は
+# 管理設定（/etc/claude-code）のドロップインとして置く。
+# 有効にするかは最初の1回だけ確認し、設置済みなら聞かない（無効に戻すにはファイルを消す）
+print_section "Claude Code Remote Control"
+REMOTE_CONTROL_SRC=$SCRIPT_DIR/claude-code/managed-settings.d/10-remote-control.json
+REMOTE_CONTROL_DEST=/etc/claude-code/managed-settings.d/10-remote-control.json
+if cmp -s $REMOTE_CONTROL_SRC $REMOTE_CONTROL_DEST; then
+  print_success "Remote Control is already enabled"
+else
+  ENABLE_REMOTE_CONTROL=''
+  if [[ -e $REMOTE_CONTROL_DEST ]]; then
+    # 以前に有効化を選んでいるので、確認せずにリポジトリの内容へ揃える
+    ENABLE_REMOTE_CONTROL=y
+  elif [[ -t 0 ]]; then
+    read -r "ENABLE_REMOTE_CONTROL?Enable Claude Code Remote Control for all sessions on this machine? [y/N] "
+  fi
+
+  if [[ $ENABLE_REMOTE_CONTROL == [yY]* ]]; then
+    # root所有の設定なのでsymlinkにせずコピーする（sshdと同じ理由）
+    if sudo install -D -o root -g root -m 0644 $REMOTE_CONTROL_SRC $REMOTE_CONTROL_DEST; then
+      print_success "Remote Control enabled ($REMOTE_CONTROL_DEST)"
+    else
+      print_error "Failed to enable Remote Control"
+    fi
+  else
+    print_info "Skipped enabling Remote Control"
+  fi
+fi
+
 # Custom commands
 # $HOME/.local/bin is already on $PATH via zsh/.zshrc
 print_section "Custom Commands"
