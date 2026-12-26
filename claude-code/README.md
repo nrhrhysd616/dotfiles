@@ -8,6 +8,7 @@ Claude Code 固有のユーザー設定を置く。Codex と共有するルー�
 | `CLAUDE.md` | `~/.claude/CLAUDE.md`（シンボリックリンク） | ナレッジ索引を `@import` するエントリポイント |
 | `statusline.sh` | `~/.claude/statusline.sh`（シンボリックリンク） | ステータスライン。RunCat Neo 向けに `runcat-metrics.json` も書き出す（git 管理外） |
 | `hooks/github-protection-check.zsh` | `~/.claude/hooks/github-protection-check.zsh`（シンボリックリンク） | セッション開始時に、既定ブランチが GitHub 側で保護されていなければ警告する SessionStart フック（下の「既定ブランチの保護」） |
+| `managed-settings.d/10-remote-control.json` | `/etc/claude-code/managed-settings.d/`（コピー。Ubuntu のみ、任意） | リモートコントロールの自動接続を端末単位で有効にする管理設定。`init-ubuntu.zsh` が確認のうえ配置する（`docs/ubuntu.md` の「Claude Codeのリモートコントロール」） |
 
 リンクは `init-mac.zsh`・`init-ubuntu.zsh`（共通部分の `init-common.zsh`）が張る。
 以下は `settings.json` の解説。settings.json は厳密な JSON で、`//` のコメントを書くと
@@ -131,6 +132,7 @@ ln -nfs "$PWD/claude-code/settings.json" ~/.claude/settings.json
 ## 変更するとき
 
 - `~/.claude/settings.json` ではなく、このファイルを編集してコミットする（リンク経由なので即座に反映される）
-- 端末固有の値（ユーザー名を含むパスなど）は基本的に書かない。例外は上の iTerm2 hook
+- 端末固有の値（ユーザー名を含むパスなど）は基本的に書かない。例外は上の iTerm2 hook。
+  特定の端末だけで効かせたい設定は `managed-settings.d/` に置く
 - 新しいキーを試すときは、そのキーが追加されたバージョンを確認する。古い版の Claude Code は、
   知らないキーを無視するだけでなく、**ファイルごと読み飛ばす**ことがある（例: `"attribution": false`）

@@ -85,7 +85,8 @@ Ubuntuでは次の優先順位で選ぶ（Homebrewは使わない）。
 
 各ディレクトリの中身は`ls`と各`README.md`で分かる。ここにはファイルを見ても分からないことだけを書く。
 
-- `aws/`と`sshd/`はsymlinkではなくコピーで配置する（`aws/`はアカウント固有の値を含むため）
+- `aws/`・`sshd/`・`claude-code/managed-settings.d/`はsymlinkではなくコピーで配置する（`aws/`はアカウント固有の値を含むため）
+- `claude-code/settings.json`は両OSで共有する。特定の端末だけで効かせる設定は`claude-code/managed-settings.d/`に置く
 - `sshd/sshd_config`はmacOS用、`sshd/ubuntu/`はUbuntu用のドロップイン。
   `ssh/config`はmacOS専用（Ubuntuは GitHub と SSH で通信しないため、対応するファイルを置かない）
 - `vscode/settings.json`はVSCode Insiders・Cursorと共有する。`cursor/`・`vscode-insiders/`には`keybindings.json`しか置かない
