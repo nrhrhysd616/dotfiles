@@ -1,0 +1,45 @@
+#!/usr/bin/env bash
+#
+# linux-claude-open
+# GitHub のリポジトリを ghq でクローンし、そのフォルダの tmux セッションで claude を起動する。
+# アタッチはせず、デタッチした状態で終わる。Ubuntu でだけリンクを張る(init-ubuntu.zsh)。
+#
+# 使い方: linux-claude-open <owner>/<repo>
+#
+#   - クローン済みなら、クローンせずにそのまま使う(pull もしない)
+#   - tmux のセッション名はリポジトリ名。同じ名前のセッションがあれば、何もせずに知らせる
+#   - 初めて開くリポジトリでは claude がフォルダの信頼確認で止まるので、アタッチして自分で答える
+
+set -euo pipefail
+
+die() { echo "linux-claude-open: $*" >&2; exit 1; }
+
+[[ "$(uname)" == Linux ]] || die "Linux 専用です"
+[[ $# -eq 1 && "$1" =~ ^[A-Za-z0-9-]+/[A-Za-z0-9._-]+$ ]] || die "使い方: linux-claude-open <owner>/<repo>"
+for cmd in ghq tmux claude; do
+  command -v "$cmd" >/dev/null || die "$cmd が見つかりません"
+done
+
+slug="$1"
+repo="github.com/$slug"
+# tmux はセッション名の . を _ に置き換えるので、照合できるよう先に揃える
+session="${slug#*/}"
+session="${session//./_}"
+
+dir="$(ghq list -p -e "$repo")"
+if [[ -z "$dir" ]]; then
+  # 存在しない・権限の無いリポジトリで、認証情報の入力待ちにならないようにする
+  GIT_TERMINAL_PROMPT=0 ghq get "$repo" || die "$slug をクローンできませんでした"
+  dir="$(ghq list -p -e "$repo")"
+  [[ -n "$dir" ]] || die "クローンした $slug が見つかりません"
+fi
+
+# 名前の前の = は完全一致の指定(無いと前方一致で別のセッションに当たる)
+if tmux has-session -t "=$session" 2>/dev/null; then
+  echo "tmux セッション $session は既にあります($(tmux display-message -p -t "=$session:" '#{pane_current_path}'))"
+else
+  # claude を終了してもセッションが残るよう、続けてシェルを起動する
+  tmux new-session -d -s "$session" -c "$dir" "zsh -ic 'claude; exec zsh'"
+  echo "tmux セッション $session で claude を起動しました($dir)"
+fi
+echo "アタッチ: tmux attach -t '=$session'"

@@ -229,6 +229,19 @@ claude.aiやスマートフォンのアプリから操作する機能です。
 - claude.aiのアカウントでのログインが要る（APIキーでは使えない）
 - 接続できるのは`claude`のプロセスが動いている間だけ。SSHを切ったあとも操作したいなら、tmuxの中で起動する
 
+## リポジトリをClaude Codeで開く（linux-claude-open）
+
+リポジトリのクローンから、tmuxの中での`claude`の起動までをまとめて行います。アタッチはせずに終わります。
+
+```zsh
+linux-claude-open <owner>/<repo>
+tmux attach -t <repo>   # 操作するとき（Ctrl-b dでデタッチ）
+```
+
+- クローン済みならそのまま使い、同じ名前のtmuxセッションがあれば何もしない
+- 初めて開くリポジトリでは、`claude`がフォルダの信頼確認で止まる。アタッチして、中身を信頼できるか判断して答える
+- クローンしたリポジトリは`linux-issue-runner`の対象にもなる（動くのは、自分がラベルを付けたIssue・PRだけ）
+
 ## Dockerについて
 
 `init-ubuntu.zsh`は、sudo無しでdockerを使えるよう、ユーザーを`docker`グループへ追加します。
