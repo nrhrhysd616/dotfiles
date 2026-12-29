@@ -85,15 +85,14 @@ frontmatter（`name`・`description`）を付け、本文の末尾に `**Why:**`
 作成後、両エージェントの探索先へリンクを張る:
 
 ```sh
-ln -s "<実体のディレクトリ>" ~/.claude/skills/<name>
-ln -s "<実体のディレクトリ>" ~/.agents/skills/<name>
+sync-agent-config
 ```
 
-他の端末では `init-mac.zsh`（Ubuntu では `init-ubuntu.zsh`）の再実行でリンクされる。
+他の端末では、リポジトリを `git pull` してから同じコマンドを実行する。
 shared と private で同じ名前のスキルを作らないこと（リンクは片方しか張れない）。
 
 frontmatter の `description` に「いつ起動すべきか / すべきでないか」を具体的に書く。
-Codex は description の一致でスキルを暗黙起動するため、ここが曖昧だと動かない。
+両エージェントとも description の一致でスキルを暗黙起動するため、ここが曖昧だと動かない。
 
 ## Step 5: 索引へ1行追記する（knowledge のみ）
 

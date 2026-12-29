@@ -18,6 +18,16 @@
     zsh dotfiles/init-mac.zsh
     ```
 
+    続けて`gh`にログインし、`init-mac.zsh`をもう一度実行する
+
+    ```zsh
+    gh auth login
+    zsh dotfiles/init-mac.zsh
+    ```
+
+    `gh`は1回目の実行で入るので、その時点では`agent-knowledge-private`を取得できず、
+    エージェント設定の`private`層が空のまま残る。2回目の実行で取得される
+
 3. iTerm2の設定を反映
 
     iTerm2を起動しメニューの「Settings...」から以下を設定  

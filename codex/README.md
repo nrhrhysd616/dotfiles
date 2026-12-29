@@ -1,0 +1,66 @@
+# codex/ — Codex の全端末共通の設定
+
+Codex 固有の設定を置く。Claude Code と共有するルール・ナレッジ・スキルは `agents/` 側にある。
+
+| ファイル | 配置先（コピー） | 役割 |
+| --- | --- | --- |
+| `config.toml` | `/etc/codex/config.toml` | 指示ファイル・スキル一覧・権限プロファイルの設定 |
+| `hooks.json` | `/etc/codex/hooks.json` | ルールと索引の読み込み、既定ブランチの保護の確認 |
+| `rules/dotfiles.rules` | `/etc/codex/rules/dotfiles.rules` | コマンドの禁止・確認 |
+
+配置は `init-common.zsh` の `setup_codex_config` が行う。**編集しただけでは反映されない**ので、
+変更したら `sync-agent-config` を実行する（差分があるときだけ sudo のパスワードを聞かれる）。
+配置先に内容の違うファイルがあれば、`<ファイル名>.bak.<日時>` に残してから置き換える。
+
+`~/.codex/config.toml` は管理しない。Codex 自身がプロジェクトの信頼などの端末固有の値を書き込むため。
+同じキーを書くと `~/.codex/config.toml` のほうが優先されるので、端末ごとに変えたい設定はそちらに書く。
+
+以下の「実測」は 2026-12-29 に Ubuntu の Codex CLI 0.180.0 で確かめたもの。macOS では未検証。
+
+## config.toml
+
+| キー | 意図 |
+| --- | --- |
+| `project_doc_fallback_filenames` | `AGENTS.md` の無いディレクトリでは `CLAUDE.md` を読む。`@path` の import は展開されない |
+| `features.omit_skill_descriptions` | `false` でスキルの説明を最初の一覧に含める。0.176.0 から既定では名前と場所だけになり、説明の一致で起動しなくなったため |
+| `default_permissions` / `permissions.dotfiles` | 組み込みの `:workspace` に、秘密ファイルの読み取り拒否を足したプロファイル（下の節） |
+
+### 秘密ファイルの読み取り拒否
+
+`claude-code/settings.json` の `deny` の `Read(...)` に対応する。片方を変えたらもう片方も見直す。
+
+- 効くのはワークスペース（起動したリポジトリなど）の中だけ。`~/.ssh` などワークスペースの外は対象にしていない
+- **`--sandbox`（`-s`）を付けるか、`~/.codex/config.toml` に `sandbox_mode` を書くと効かなくなる。**
+  Codex が古い方式のサンドボックス設定に切り替え、権限プロファイルを使わなくなるため（`-s` は実測）
+- 承認してサンドボックスの外で実行したコマンドにも効かない
+- 既定の権限が `:workspace` 相当になるので、`codex exec` もワークスペースへ書き込めるようになる。
+  読み取り専用にしたいときは `-s read-only` を付ける（上のとおり読み取り拒否は外れる）
+- Linux では bubblewrap が動かない環境だとセッションを始められない（実測。`init-ubuntu.zsh` が導入する）
+
+## hooks.json
+
+`/etc/codex/` のフックは管理者の設定として扱われ、`/hooks` での承認が要らない。
+
+| イベント | 処理 |
+| --- | --- |
+| `SessionStart`（`startup`・`clear`・`compact`） | ルール本文と3つの層の索引を `cat` で出力する。標準出力がそのままコンテキストに入る |
+| `SubagentStart` | 同上。新しいコンテキストで始まるサブエージェントには、親に渡したルールが届かないため（実測） |
+| `SessionStart`（`startup`・`resume`） | `github-protection-check.zsh`。Claude Code と同じスクリプト（`claude-code/README.md`「既定ブランチの保護」） |
+
+- `resume` でルールを出力しないのは、再開した会話の履歴に残っていて二重になるため
+- `additionalContextLimit` を上げているのは、既定の約2,500トークンを超えると、
+  途中を省いた抜粋に置き換わるため。ルールと索引の合計が10,000トークンに近づいたら見直す
+
+## rules/dotfiles.rules
+
+`claude-code/settings.json` の `deny`（`forbidden`）と `ask`（`prompt`）の `Bash(...)` に対応する。
+片方を変えたらもう片方も見直す。
+
+- **先頭からの前方一致なので、`git push origin <branch> --force` は止められない。**
+  既定ブランチを守るのは GitHub 側の ruleset の役目にしている
+- `codex exec` のように承認を求められない実行では、`prompt` のコマンドは拒否される
+- 変更したら次のコマンドで確かめる（`match` / `not_match` の例も読み込み時に検証される）
+
+```sh
+codex execpolicy check --pretty --rules codex/rules/dotfiles.rules -- git push --force
+```

@@ -7,13 +7,14 @@ Claude Code と Codex は指示ファイルの置き場もロード方式も異�
 2026-08-21 時点の公式ドキュメント（code.claude.com/docs、learn.chatgpt.com/docs）と
 実機（Codex CLI 0.147.0）で確認した内容。
 Claude Code 側は 2026-10-05 に **v2.1.289** の公式ドキュメント・CHANGELOG で再確認した。
+Codex 側は 2026-12-29 に公式ドキュメントと実機（Ubuntu の Codex CLI **0.180.0**）で再確認した。
 
 | | Claude Code | Codex |
 | --- | --- | --- |
-| プロジェクト指示 | `CLAUDE.md`（無ければ `AGENTS.md`。v2.1.277〜） | `AGENTS.md` を root→cwd で連結 |
+| プロジェクト指示 | `CLAUDE.md`（無ければ `AGENTS.md`。v2.1.277〜） | `AGENTS.md` を root→cwd で連結（無いときに読む名前は `project_doc_fallback_filenames` で足せる） |
 | スキル置き場 | `~/.claude/skills/<name>/SKILL.md`（`.agents/skills` は読まない） | `~/.agents/skills/<name>/SKILL.md` |
 | SKILL.md 形式 | frontmatter `name` + `description` | 同一 |
-| スキルのロード | name+description のみ先読み、本文は使用時 | 同一（初期一覧は約8,000文字まで） |
+| スキルのロード | name+description のみ先読み、本文は使用時 | **0.176.0 から既定は名前と場所だけ**。`features.omit_skill_descriptions = false` で説明も入る（一覧はコンテキストの2%まで） |
 | スキルのsymlink | サポート（`<name>` が symlink でよいと明記） | サポート（symlink先を追跡すると明記） |
 | 入れ子の探索 | **記載なし**（`<dir>/<group>/<name>/` が探索されるかは不明） | **記載なし** |
 | グローバル指示 | `~/.claude/CLAUDE.md` + `~/.claude/rules/**/*.md` | `~/.codex/AGENTS.md` 1ファイルのみ |
@@ -132,16 +133,28 @@ memory で確認。特定のモデル名ではなく「current models」につ�
 - グローバル指示は `~/.codex/AGENTS.md`（`AGENTS.override.md` があればそちらが優先）。
   `CODEX_HOME` で場所を変えられる
 - プロジェクト側は repo root から cwd へ降りながら**連結**される（後のファイルほど優先）
-- **import 機構がないため、ルールを分割して自動ロードさせることはできない。**
-  分割したものを届けるには連結生成するしかない
+- **import 機構がないため、分割したルールは `SessionStart` フックの標準出力で届ける。**
+  標準出力はそのまま developer メッセージとしてコンテキストに入る
+  - 既定では約2,500トークンを超えると途中を省いた抜粋に置き換わる。`additionalContextLimit` で上げられ、
+    JSON ではない素の標準出力にも効く（実測）
+  - `matcher` は `startup` / `resume` / `clear` / `compact` / `fork`。`resume` では前回の出力が履歴に残っている（実測）
+  - 新しいコンテキストで始まるサブエージェントには届かない（実測）。`SubagentStart` にも同じフックが要る
+  - HTMLコメントは除去されない（Claude Code と違う）
+- **全端末共通の設定は `/etc/codex/`**（`config.toml`・`hooks.json`・`rules/*.rules`）。ここのフックは承認が要らない。
+  `~/.codex/hooks.json` のフックは `/hooks` で承認するまで動かず、内容を変えるたびに承認し直しになる。
+  `~/.codex/config.toml` は Codex 自身が書き込むので、リポジトリへのリンクにしない
+- 権限プロファイル（`default_permissions`）と旧来の `sandbox_mode` / `--sandbox` は併用できない。
+  後者を指定するとプロファイルごと無視され、読み取りの `deny` も外れる（実測）
+- 起動時にモデルへ渡る内容は `codex debug prompt-input` で見られる（ログイン不要）
 - スキルは `~/.agents/skills`（ユーザーレベル）、`$REPO_ROOT/.agents/skills`（リポジトリ）。
   `~/.codex/skills` ではない点に注意
-- スキルの暗黙起動は `description` の一致で決まるため、description には
-  「いつ起動すべきか / すべきでないか」を具体的に書く
+- スキルの暗黙起動は、一覧に説明を含めていれば `description`、既定では `name` の一致で決まる。
+  description には「いつ起動すべきか / すべきでないか」を具体的に書く
+- スキルの明示的な呼び出しは `/<name>` ではなく `$<name>`
 
-**Why:** 両者でスキルは共有できるが、ルールの自動ロードは共有できない。
+**Why:** 両者でスキルは共有できるが、ルールを届ける仕組みは別々に要る。
 この差を知らないと「Codexにルールが効かない」原因を探すことになる。
 
 **How to apply:** 共有資産は `~/.agents/` 配下に置き、Claude Code へは `~/.claude/` から
 symlink を張って自動ロードさせる。Codex へは `~/.codex/AGENTS.md` を「地図」として渡し、
-ルール本文は Read させる。詳細は `~/.agents/README.md` を参照。
+ルール本文と索引は `/etc/codex/hooks.json` のフックで届ける。詳細は dotfiles の `codex/README.md` を参照。
