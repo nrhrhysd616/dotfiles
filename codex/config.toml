@@ -1,7 +1,29 @@
 # Codex の全端末共通の設定。/etc/codex/config.toml へコピーで配置する（init-common.zsh の setup_codex_config）。
 # ~/.codex/config.toml は Codex 自身が端末固有の値を書き込むため管理しない。同じキーはそちらが優先される。
+# 各キーの意図は codex/README.md を参照。
 
 project_doc_fallback_filenames = ["CLAUDE.md"]
 
+default_permissions = "dotfiles"
+
 [features]
 omit_skill_descriptions = false
+
+# claude-code/settings.json の deny の Read(...) に対応する。片方を変えたらもう片方も見直す
+[permissions.dotfiles]
+description = "Workspace write, with secrets unreadable"
+extends = ":workspace"
+
+[permissions.dotfiles.filesystem.":workspace_roots"]
+"**/*.env" = "deny"
+"**/.env.local" = "deny"
+"**/.env.*.local" = "deny"
+"**/.env.development" = "deny"
+"**/.env.production" = "deny"
+"**/.env.staging" = "deny"
+"**/.env.test" = "deny"
+"**/*.pem" = "deny"
+"**/id_rsa*" = "deny"
+"**/id_ed25519*" = "deny"
+"**/id_git_sign" = "deny"
+"secrets" = "deny"

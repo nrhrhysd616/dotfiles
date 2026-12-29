@@ -399,7 +399,7 @@ function setup_codex_config() {
   print_section "Codex Machine-wide Configuration"
   local dest_dir=/etc/codex
   local file src dest backup
-  for file in config.toml hooks.json; do
+  for file in config.toml hooks.json rules/dotfiles.rules; do
     src=$SCRIPT_DIR/codex/$file
     dest=$dest_dir/$file
     if cmp -s "$src" "$dest"; then
