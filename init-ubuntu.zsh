@@ -343,6 +343,7 @@ print_success "git uses gh for HTTPS authentication to github.com"
 
 setup_agent_config
 setup_claude_code_config
+setup_codex_config
 
 # Claude Codeのリモートコントロール（任意）
 # ~/.claude/settings.jsonはmacOSと共有しているため、この端末だけで有効にする設定は

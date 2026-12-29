@@ -1,0 +1,7 @@
+# Codex の全端末共通の設定。/etc/codex/config.toml へコピーで配置する（init-common.zsh の setup_codex_config）。
+# ~/.codex/config.toml は Codex 自身が端末固有の値を書き込むため管理しない。同じキーはそちらが優先される。
+
+project_doc_fallback_filenames = ["CLAUDE.md"]
+
+[features]
+omit_skill_descriptions = false

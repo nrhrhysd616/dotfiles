@@ -238,8 +238,8 @@ function install_iterm2_shell_integration() {
 
 # Create an empty knowledge index when one does not exist yet.
 # The private and local layers are not tracked by this repository, but
-# ~/.claude/CLAUDE.md imports their indexes unconditionally, so the files
-# have to exist. Never overwrite: the content is written by hand over time.
+# ~/.claude/CLAUDE.md and codex/hooks.json read their indexes unconditionally, so
+# the files have to exist. Never overwrite: the content is written by hand over time.
 function init_knowledge_index() {
   local dest=$1
   local label=$2
@@ -387,4 +387,41 @@ function setup_claude_code_config() {
   if [ -L $HOME/.claude/hooks/git-push-guard.zsh ]; then
     rm $HOME/.claude/hooks/git-push-guard.zsh
   fi
+}
+
+# Codex machine-wide configuration (/etc/codex)
+# ~/.codex/config.toml へのリンクにしないのは、Codex 自身がプロジェクトの信頼などの
+# 端末固有の値を書き込むため。hooks.json を /etc/codex に置くのは、ユーザーの
+# ~/.codex/hooks.json と違って /hooks での承認操作が要らないため。
+# root 所有の設定なので symlink にせずコピーする（claude-code/managed-settings.d と同じ）。
+# 内容が同じなら sudo を呼ばないので、差分が無い限りパスワードは聞かれない
+function setup_codex_config() {
+  print_section "Codex Machine-wide Configuration"
+  local dest_dir=/etc/codex
+  local file src dest backup
+  for file in config.toml hooks.json; do
+    src=$SCRIPT_DIR/codex/$file
+    dest=$dest_dir/$file
+    if cmp -s "$src" "$dest"; then
+      print_success "$dest is already up to date"
+      continue
+    fi
+    # このリポジトリ以外（会社の端末管理など）が置いた設定を失わないように残す
+    if [ -e "$dest" ]; then
+      backup="$dest.bak.$(date +%Y%m%d%H%M%S)"
+      if ! sudo cp -p "$dest" "$backup"; then
+        print_error "Failed to back up $dest - left unchanged"
+        continue
+      fi
+      print_warning "Existing $dest backed up to $backup"
+    fi
+    # グループは macOS が wheel、Ubuntu が root で名前が違うので番号で指定する。
+    # GNU の install -D は macOS に無いので、ディレクトリは先に作る
+    if sudo install -d -o 0 -g 0 -m 0755 "$dest_dir" "$(dirname "$dest")" \
+      && sudo install -o 0 -g 0 -m 0644 "$src" "$dest"; then
+      print_success "Copied $dest"
+    else
+      print_error "Failed to copy $dest"
+    fi
+  done
 }

@@ -1,0 +1,40 @@
+{
+  "description": "dotfiles (codex/hooks.json)",
+  "hooks": {
+    "SessionStart": [
+      {
+        "matcher": "startup|clear|compact",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "cat ~/.agents/rules/*/*.md ~/.agents/knowledge/shared/INDEX.md ~/.agents/knowledge/private/INDEX.md ~/.agents/knowledge-local/INDEX.md",
+            "timeout": 15,
+            "additionalContextLimit": 10000
+          }
+        ]
+      },
+      {
+        "matcher": "startup|resume",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "~/.claude/hooks/github-protection-check.zsh",
+            "timeout": 15
+          }
+        ]
+      }
+    ],
+    "SubagentStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "cat ~/.agents/rules/*/*.md ~/.agents/knowledge/shared/INDEX.md ~/.agents/knowledge/private/INDEX.md ~/.agents/knowledge-local/INDEX.md",
+            "timeout": 15,
+            "additionalContextLimit": 10000
+          }
+        ]
+      }
+    ]
+  }
+}

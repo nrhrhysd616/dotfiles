@@ -181,6 +181,7 @@ link_config $SCRIPT_DIR/zed/keymap.json $HOME/.config/zed/keymap.json
 # Agent shared configuration (Claude Code / Codex)
 setup_agent_config
 setup_claude_code_config
+setup_codex_config
 
 # Custom commands
 # $HOME/.local/bin is already on $PATH via zsh/.zshrc
