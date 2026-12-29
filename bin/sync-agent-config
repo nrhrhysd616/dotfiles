@@ -1,0 +1,39 @@
+#!/usr/bin/env zsh
+#
+# sync-agent-config
+# Claude Code と Codex の設定（ルール・ナレッジ・スキル・各エージェントの設定）だけを配置し直す。
+# スキルを足したあとや、他の端末の変更を git pull したあとに使う。
+# 初期化スクリプト（init-mac.zsh・init-ubuntu.zsh）と違い、パッケージの更新などはしない。
+#
+# 使い方: sync-agent-config
+#
+#   - git pull はしない。先に dotfiles（と agent-knowledge-private）を最新にしておく
+#   - sudo を使うのは、/etc/codex の内容がリポジトリと違うときだけ
+
+if (( $# > 0 )); then
+  echo "使い方: sync-agent-config（引数なし）" >&2
+  [[ $1 == (-h|--help) ]] && exit 0 || exit 1
+fi
+
+# ~/.local/bin のリンクから呼ばれるので、:A でリンクを解決してリポジトリのルートを得る
+SCRIPT_DIR=${0:A:h:h}
+source $SCRIPT_DIR/init-common.zsh || exit 1
+
+# Claude Code や iTerm2 が設定を書き込むと、リンクが実ファイルに置き換わることがある。
+# そのまま張り直すと書き込まれた変更が消えるので、差分があれば止める
+SETTINGS_SRC=$SCRIPT_DIR/claude-code/settings.json
+SETTINGS_DEST=$HOME/.claude/settings.json
+if [[ -f $SETTINGS_DEST && ! -L $SETTINGS_DEST ]] && ! cmp -s $SETTINGS_SRC $SETTINGS_DEST; then
+  print_error "$SETTINGS_DEST is a real file that differs from the repository"
+  print_info "Merge the changes you want to keep, then remove it and run this again:"
+  print_info "  diff $SETTINGS_DEST $SETTINGS_SRC"
+  exit 1
+fi
+
+# Ubuntu では ghq を mise で入れている。非対話シェルなどで PATH に無いと、
+# setup_agent_config が private 層を空のディレクトリへ張り替えてしまう
+export PATH="$PATH:${MISE_DATA_DIR:-$HOME/.local/share/mise}/shims"
+
+setup_agent_config
+setup_claude_code_config
+setup_codex_config
