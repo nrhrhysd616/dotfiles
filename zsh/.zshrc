@@ -83,3 +83,33 @@ local p_history="%F{yellow}%!%f"
 local p_endmark="%B%(?,%F{green}$,%F{red}!!\$!!)%f%b"
 PROMPT="$p_remote$p_current $p_history$p_endmark"
 
+
+# dotfilesとagent-knowledge-privateがorigin/mainより遅れていたら、更新のコマンドを案内する
+# 起動を待たせないよう、手元にあるorigin/mainとだけ比べる。fetchは1時間に1回まで裏で行い、
+# その結果は次にzshを開いたときの表示に反映される。更新そのものは自動では行わない
+function _notify_dotfiles_update() {
+  local dotfiles=${${:-$HOME/.zshrc}:A:h:h}
+  local repo behind
+  local -a steps recent
+  for repo in $dotfiles $dotfiles:h/agent-knowledge-private; do
+    [[ -d $repo/.git ]] || continue
+    behind=$(git -C $repo rev-list --count HEAD..origin/main 2>/dev/null)
+    if (( behind > 0 )); then
+      print -P "%F{yellow}⚠ ${repo:t} が origin/main より $behind コミット遅れています%f"
+      steps+=("git -C ${(D)repo} back main")
+    fi
+    # mh-1: 更新から1時間以内のファイルだけに一致する。N: 一致しなければ空
+    recent=($repo/.git/FETCH_HEAD(Nmh-1))
+    if (( ! $#recent )); then
+      # 裏で動くので、パスフレーズやホスト鍵の確認で入力待ちにさせない
+      GIT_TERMINAL_PROMPT=0 GIT_SSH_COMMAND='SSH_ASKPASS_REQUIRE=never ssh -o BatchMode=yes' \
+        git -C $repo fetch --quiet origin </dev/null &>/dev/null &!
+    fi
+  done
+  if (( $#steps )); then
+    print -r -- "  次を実行してください:"
+    printf '  %s\n' $steps "${(D)dotfiles}/bin/sync-agent-config"
+  fi
+}
+# エージェントなどが端末以外から.zshrcを読むときは出さない
+[[ -t 1 ]] && _notify_dotfiles_update
