@@ -404,7 +404,12 @@ function setup_codex_config() {
   local dest_dir=/etc/codex
   local file src dest backup
   local failed=0 updated=0
-  for file in config.toml hooks.json rules/dotfiles.rules; do
+  local -a files=(config.toml hooks.json rules/dotfiles.rules)
+  # RunCat Neo は macOS 専用。共通の hooks.json はスクリプトの存在を確認してから呼ぶ。
+  if [[ $OSTYPE == darwin* ]]; then
+    files+=(runcat-metrics.py)
+  fi
+  for file in "${files[@]}"; do
     src=$SCRIPT_DIR/codex/$file
     dest=$dest_dir/$file
     if cmp -s "$src" "$dest"; then

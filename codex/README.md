@@ -4,8 +4,9 @@ Codex 固有の設定を置く。Claude Code と共有するルール・ナレ�
 
 | ファイル | 配置先（コピー） | 役割 |
 | --- | --- | --- |
-| `config.toml` | `/etc/codex/config.toml` | 指示ファイル・スキル一覧・権限プロファイルの設定 |
-| `hooks.json` | `/etc/codex/hooks.json` | ルールと索引の読み込み、既定ブランチの保護の確認 |
+| `config.toml` | `/etc/codex/config.toml` | 指示ファイル・スキル一覧・ステータスライン・権限プロファイルの設定 |
+| `hooks.json` | `/etc/codex/hooks.json` | ルールと索引の読み込み、既定ブランチの保護の確認、RunCat Neo の更新 |
+| `runcat-metrics.py` | `/etc/codex/runcat-metrics.py` | macOS 専用。RunCat Neo 用の JSON を生成する |
 | `rules/dotfiles.rules` | `/etc/codex/rules/dotfiles.rules` | コマンドの禁止・確認 |
 
 配置は `init-common.zsh` の `setup_codex_config` が行う。**編集しただけでは反映されない**ので、
@@ -57,10 +58,24 @@ codex app-server daemon restart
 | `SessionStart`（`startup`・`clear`・`compact`） | ルール本文と3つの層の索引を `cat` で出力する。標準出力がそのままコンテキストに入る |
 | `SubagentStart` | 同上。新しいコンテキストで始まるサブエージェントには、親に渡したルールが届かないため（実測） |
 | `SessionStart`（`startup`・`resume`） | `github-protection-check.zsh`。Claude Code と同じスクリプト（`claude-code/README.md`「既定ブランチの保護」） |
+| `SessionStart`・`PostToolUse`・`Stop` | macOS で RunCat Neo の表示を更新する |
 
 - `resume` でルールを出力しないのは、再開した会話の履歴に残っていて二重になるため
 - `additionalContextLimit` を上げているのは、既定の約2,500トークンを超えると、
   途中を省いた抜粋に置き換わるため。ルールと索引の合計が10,000トークンに近づいたら見直す
+
+### RunCat Neo（macOS）
+
+`sync-agent-config` と常駐プロセスの再起動後、Codex で一度応答を完了させる。
+RunCat Neo の Custom Metrics に `~/.codex/runcat-metrics.json` を指定する。
+Claude Code の JSON とは別ファイルなので、両方を登録できる。
+
+フックの `transcript_path` からログを末尾順に読み、最後に更新したセッションの値を表示する。
+コンテキスト使用率は直近のトークン数をコンテキスト上限で割った概算。
+5時間・週間の利用率とリセットまでの時間はログにある場合だけ表示し、次の更新まで固定される。
+新規セッションで使用量がまだ無い場合や読み取り失敗時は前回の JSON を残す。
+ログ形式は[フックの安定した仕様に含まれない](https://developers.openai.com/codex/hooks/)ため、
+更新が止まったら `turn_context` と `token_count` の形式を確認する。
 
 ## rules/dotfiles.rules
 
