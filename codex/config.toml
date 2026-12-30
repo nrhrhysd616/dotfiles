@@ -14,6 +14,11 @@ omit_skill_descriptions = false
 description = "Workspace write, with secrets unreadable"
 extends = ":workspace"
 
+# Linux では `**` に一致するファイルを探す深さの上限が無いと、起動のたびに警告が並ぶ。
+# これより深い階層の秘密ファイルは読めてしまうので、小さくしない
+[permissions.dotfiles.filesystem]
+glob_scan_max_depth = 20
+
 [permissions.dotfiles.filesystem.":workspace_roots"]
 "**/*.env" = "deny"
 "**/.env.local" = "deny"
