@@ -171,6 +171,8 @@ private側のリポジトリを追加の作業ディレクトリとして登録�
 自動で起動しないときは、Claude Codeは`/output-feedback`、Codexは`$output-feedback`で呼び出します。
 
 **変更をpushしないと他の端末には反映されません。** 他の端末では`git pull`してから次のコマンドを実行します。
+リポジトリが`origin/main`より遅れていると、zshの起動時に警告と実行するコマンドが表示されます
+（確認は1時間に1回まで裏で行うため、表示されるのは次にzshを開いたときです）。
 
 ```zsh
 sync-agent-config
