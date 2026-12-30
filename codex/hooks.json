@@ -1,0 +1,71 @@
+{
+  "description": "dotfiles (codex/hooks.json)",
+  "hooks": {
+    "SessionStart": [
+      {
+        "matcher": "startup|clear|compact",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "cat ~/.agents/rules/*/*.md ~/.agents/knowledge/shared/INDEX.md ~/.agents/knowledge/private/INDEX.md ~/.agents/knowledge-local/INDEX.md",
+            "timeout": 15,
+            "additionalContextLimit": 10000
+          }
+        ]
+      },
+      {
+        "matcher": "startup|resume",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "~/.claude/hooks/github-protection-check.zsh",
+            "timeout": 15
+          }
+        ]
+      },
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "if [ -f /etc/codex/runcat-metrics.py ]; then /usr/bin/python3 -I /etc/codex/runcat-metrics.py 2>/dev/null || true; fi",
+            "timeout": 5
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "if [ -f /etc/codex/runcat-metrics.py ]; then /usr/bin/python3 -I /etc/codex/runcat-metrics.py 2>/dev/null || true; fi",
+            "timeout": 5
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "if [ -f /etc/codex/runcat-metrics.py ]; then /usr/bin/python3 -I /etc/codex/runcat-metrics.py 2>/dev/null || true; fi",
+            "timeout": 5
+          }
+        ]
+      }
+    ],
+    "SubagentStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "cat ~/.agents/rules/*/*.md ~/.agents/knowledge/shared/INDEX.md ~/.agents/knowledge/private/INDEX.md ~/.agents/knowledge-local/INDEX.md",
+            "timeout": 15,
+            "additionalContextLimit": 10000
+          }
+        ]
+      }
+    ]
+  }
+}

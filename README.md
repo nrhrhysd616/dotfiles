@@ -98,6 +98,7 @@ Fingerprint: example.txt:github-pat:1
 Claude CodeとCodexに、同じルール・ナレッジ・スキルを全端末で共有させています。
 実体は`agents/`配下の1箇所だけで、`init-mac.zsh`・`init-ubuntu.zsh`が両エージェントの探索先へシンボリックリンクを張ります
 （この処理は両スクリプトが共有する`init-common.zsh`にあります）。
+エージェント固有の設定は[claude-code/](claude-code/README.md)と[codex/](codex/README.md)に分けています。
 
 #### 3つの置き場
 
@@ -164,21 +165,54 @@ private側のリポジトリを追加の作業ディレクトリとして登録�
 層と置き場を判定し、索引への追記まで行います。`shared`へ書く前に組織名・ホスト名・
 認証情報が混ざっていないか確認する手順が入っています。
 
-**変更をpushしないと他の端末には反映されません。**
+**変更をpushしないと他の端末には反映されません。** 他の端末では`git pull`してから次のコマンドを実行します。
+
+```zsh
+sync-agent-config
+```
+
+エージェントの設定だけを配置し直すコマンドです。初期化スクリプトと違い、パッケージの更新などはしません。
+sudoのパスワードを聞かれるのは、`/etc/codex/`の内容が変わったときだけです。
+`private`層の変更を取り込むときは、`agent-knowledge-private`も先に`git pull`しておきます。
+
+このコマンド自体は初期化スクリプトがリンクします。まだ無い端末では、初回だけ
+`zsh bin/sync-agent-config`をリポジトリのルートで実行しても同じです。
 
 #### 2つのエージェントの違い
 
-スキルは形式が同一なので実体を共有できますが、ルールの自動ロードは仕組みが異なります。
+同じ内容が両方に届きますが、届け方が違います。
 
 | | Claude Code | Codex |
 | --- | --- | --- |
 | スキル置き場 | `~/.claude/skills/` | `~/.agents/skills/` |
-| グローバル指示 | `~/.claude/CLAUDE.md` + `~/.claude/rules/**/*.md` | `~/.codex/AGENTS.md` 1ファイルのみ |
-| ファイル分割 | `@path`によるimport | **できない** |
+| グローバル指示 | `~/.claude/CLAUDE.md` | `~/.codex/AGENTS.md` |
+| ルール本文 | `~/.claude/rules/**/*.md`を自動で読む | `/etc/codex/hooks.json`のフックが出力する |
+| ナレッジの索引 | `CLAUDE.md`の`@path`によるimport | 同上（Codexにimportは無い） |
+| プロジェクトの指示 | `CLAUDE.md`（無ければ`AGENTS.md`） | `AGENTS.md`（無ければ`CLAUDE.md`。`/etc/codex/config.toml`で指定） |
+| 禁止・確認するコマンド | `settings.json`の`permissions` | `/etc/codex/rules/command-policy.rules` |
+| 秘密ファイルの読み取り拒否 | 同上 | `/etc/codex/config.toml`の権限プロファイル |
 
-Codexはimport機構を持たないため、`AGENTS.md`には「置き場の地図」だけを書き、
-ルール本文はコマンドを明示してその場で読ませています。
-Claude Codeがrulesを自動ロードするのに対し、Codexでは指示に留まるぶん遵守率は落ちます。
+#### Codexに切り替える
+
+1. 初回だけログインする
+
+    ```zsh
+    codex login                # ブラウザのある端末
+    codex login --device-auth  # ブラウザの無い端末（SSH先のUbuntuなど）
+    ```
+
+2. プロジェクトのディレクトリで、`claude`の代わりに`codex`を起動する
+3. スキルは`/<name>`ではなく`$<name>`で呼ぶ（依頼の内容に合えば自動でも起動する）
+
+次のものは引き継がれません。
+
+- 会話の履歴と、Claude Codeのauto memory（`~/.claude/projects/`）
+- `permissions`の`allow`とauto mode。Codexはサンドボックスの中なら確認なしで実行し、外に出るときに確認する
+- モデルと推論の深さ、ステータスライン、iTerm2連携のフック、プラグイン
+- プロジェクトの`.claude/`にある設定・フック・スキル
+
+安全設定は同じ範囲を完全には覆いません。`git push origin <branch> --force`のように後ろに付くオプションは止められず、
+`codex --sandbox ...`で起動すると秘密ファイルの読み取り拒否が外れます。詳しくは[codex/README.md](codex/README.md)を参照してください。
 
 ### miseの使い方
 

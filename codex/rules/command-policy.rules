@@ -1,0 +1,40 @@
+# claude-code/settings.json の deny / ask の Bash(...) に対応する。片方を変えたらもう片方も見直す。
+# 先頭からの前方一致なので、`git push origin <branch> --force` のように後ろに付くオプションや、
+# `git -C <dir> push --force` のように間に挟まるオプションには一致しない。
+# 既定ブランチの保護は GitHub 側の ruleset に任せる（claude-code/README.md「既定ブランチの保護」）。
+
+# --- deny ---
+
+prefix_rule(
+    pattern = ["sudo", "rm"],
+    decision = "forbidden",
+    justification = "root 権限での削除は禁止。必要ならユーザーに実行を依頼する",
+    match = ["sudo rm -rf /tmp/x"],
+    not_match = ["rm -rf /tmp/x"],
+)
+
+prefix_rule(
+    pattern = ["git", "push", "--force"],
+    decision = "forbidden",
+    justification = "強制 push は禁止。必要ならユーザーに実行を依頼する",
+    match = ["git push --force origin main"],
+    not_match = ["git push origin main", "git push origin main --force"],
+)
+
+# --- ask ---
+
+prefix_rule(
+    pattern = ["git", ["reset", "rebase"]],
+    decision = "prompt",
+    justification = "履歴や作業内容を書き換える操作",
+    match = ["git reset --hard HEAD~1", "git rebase main"],
+    not_match = ["git status"],
+)
+
+prefix_rule(
+    pattern = ["brew", ["install", "uninstall"]],
+    decision = "prompt",
+    justification = "導入するツールは dotfiles で宣言的に管理している",
+    match = ["brew install jq", "brew uninstall jq"],
+    not_match = ["brew list"],
+)

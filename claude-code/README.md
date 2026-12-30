@@ -1,12 +1,12 @@
 # claude-code/ — Claude Code のユーザー設定
 
-Claude Code 固有のユーザー設定を置く。Codex と共有するルール・ナレッジ・スキルは `agents/` 側にある。
+Claude Code 固有のユーザー設定を置く。Codex と共有するルール・ナレッジ・スキルは `agents/` 側、Codex 固有の設定は `codex/` 側にある。
 
 | ファイル | 配置先 | 役割 |
 | --- | --- | --- |
 | `settings.json` | `~/.claude/settings.json`（シンボリックリンク） | ユーザースコープの設定。全プロジェクトに効く |
 | `CLAUDE.md` | `~/.claude/CLAUDE.md`（シンボリックリンク） | ナレッジ索引を `@import` するエントリポイント |
-| `statusline.sh` | `~/.claude/statusline.sh`（シンボリックリンク） | ステータスライン。RunCat Neo 向けに `runcat-metrics.json` も書き出す（git 管理外） |
+| `statusline.sh` | `~/.claude/statusline.sh`（シンボリックリンク） | ステータスライン。RunCat Neo 向けに `~/.claude/runcat-metrics.json` も書き出す（Custom Metrics にこのパスを指定する） |
 | `hooks/github-protection-check.zsh` | `~/.claude/hooks/github-protection-check.zsh`（シンボリックリンク） | セッション開始時に、既定ブランチが GitHub 側で保護されていなければ警告する SessionStart フック（下の「既定ブランチの保護」） |
 | `managed-settings.d/10-remote-control.json` | `/etc/claude-code/managed-settings.d/`（コピー。Ubuntu のみ、任意） | リモートコントロールの自動接続を端末単位で有効にする管理設定。`init-ubuntu.zsh` が確認のうえ配置する（`docs/ubuntu.md` の「Claude Codeのリモートコントロール」） |
 
@@ -61,6 +61,9 @@ auto mode でも deny は必ず拒否され、ask は必ず確認が出る（分
 `git push` と `gh pr create` は以前 `ask` に入れていたが、作業ブランチへの push と PR 作成で毎回止まるため
 `allow` へ移した。main への直 push は GitHub 側の保護で拒否させる（下の「既定ブランチの保護」）。
 
+`deny` と `ask` は Codex 側にも対応する設定がある（`codex/config.toml`・`codex/rules/command-policy.rules`）。
+片方を変えたらもう片方も見直す。
+
 書き方の注意（詳細はナレッジ `agents/knowledge/claude-code-permissions.md`）:
 
 - Bash ルールは公式に合わせてスペース区切りの `Bash(cmd *)` で書く。`:*` は使わない
@@ -75,6 +78,7 @@ auto mode でも deny は必ず拒否され、ask は必ず確認が出る（分
 `git push` は `allow` にしている。main への直 push を止めるのは Claude Code ではなく、
 GitHub 側の ruleset（またはブランチ保護）に任せる。このフックはセッション開始時（`startup` / `resume`）に、
 cwd のリポジトリの既定ブランチがその保護を受けているかを確かめ、受けていなければ警告するだけで、何も止めない。
+Codex からも `codex/hooks.json` で同じスクリプトを呼んでいる。
 
 - **保護とみなす条件:** 直 push を自分でもすり抜けられずに拒否すること
   - ruleset: PR 必須（`pull_request`）か更新禁止（`update`）のルールがあり、その ruleset の
@@ -127,7 +131,8 @@ diff <(jq -S . ~/.claude/settings.json) <(jq -S . claude-code/settings.json)
 ln -nfs "$PWD/claude-code/settings.json" ~/.claude/settings.json
 ```
 
-`init-mac.zsh` の再実行でもリンクは戻るが、差分を確認せずに上書きするので、必ず先に取り込むこと。
+`init-mac.zsh` の再実行でもリンクは戻るが、差分を確認せずに上書きするので、必ず先に取り込むこと
+（`sync-agent-config` は、差分があると何もせずに止まる）。
 
 ## 変更するとき
 

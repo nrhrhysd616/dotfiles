@@ -238,8 +238,8 @@ function install_iterm2_shell_integration() {
 
 # Create an empty knowledge index when one does not exist yet.
 # The private and local layers are not tracked by this repository, but
-# ~/.claude/CLAUDE.md imports their indexes unconditionally, so the files
-# have to exist. Never overwrite: the content is written by hand over time.
+# ~/.claude/CLAUDE.md and codex/hooks.json read their indexes unconditionally, so
+# the files have to exist. Never overwrite: the content is written by hand over time.
 function init_knowledge_index() {
   local dest=$1
   local label=$2
@@ -344,7 +344,11 @@ function setup_agent_config() {
       # unreachable blocks waiting for credentials and stalls the whole setup,
       # so it must never be the thing that discovers the repository is absent.
       if gh repo view "${private_repo#github.com/}" &>/dev/null; then
-        GIT_TERMINAL_PROMPT=0 ghq get "$private_repo" ||
+        # GitHub との通信は macOS が SSH（ssh/config）、Ubuntu が HTTPS（gh の credential helper）。
+        # ghq の既定は HTTPS で、gh auth login で選んだプロトコルも見ないため、macOS では -p で SSH にする
+        local ghq_get_options=()
+        [[ $OSTYPE == darwin* ]] && ghq_get_options=(-p)
+        GIT_TERMINAL_PROMPT=0 ghq get "${ghq_get_options[@]}" "$private_repo" ||
           print_warning "Skipped private knowledge (clone failed)"
       else
         print_warning "Skipped private knowledge (no access to $private_repo)"
@@ -387,4 +391,70 @@ function setup_claude_code_config() {
   if [ -L $HOME/.claude/hooks/git-push-guard.zsh ]; then
     rm $HOME/.claude/hooks/git-push-guard.zsh
   fi
+}
+
+# Codex machine-wide configuration (/etc/codex)
+# ~/.codex/config.toml へのリンクにしないのは、Codex 自身がプロジェクトの信頼などの
+# 端末固有の値を書き込むため。hooks.json を /etc/codex に置くのは、ユーザーの
+# ~/.codex/hooks.json と違って /hooks での承認操作が要らないため。
+# root 所有の設定なので symlink にせずコピーする（claude-code/managed-settings.d と同じ）。
+# 内容が同じなら sudo を呼ばないので、差分が無い限りパスワードは聞かれない
+function setup_codex_config() {
+  print_section "Codex Machine-wide Configuration"
+  local dest_dir=/etc/codex
+  local file src dest backup
+  local failed=0 updated=0
+  local -a files=(config.toml hooks.json rules/command-policy.rules)
+  # RunCat Neo は macOS 専用。共通の hooks.json はスクリプトの存在を確認してから呼ぶ。
+  if [[ $OSTYPE == darwin* ]]; then
+    files+=(runcat-metrics.py)
+  fi
+  for file in "${files[@]}"; do
+    src=$SCRIPT_DIR/codex/$file
+    dest=$dest_dir/$file
+    if cmp -s "$src" "$dest"; then
+      print_success "$dest is already up to date"
+      continue
+    fi
+    # このリポジトリ以外（会社の端末管理など）が置いた設定を失わないように残す
+    if [ -e "$dest" ]; then
+      backup="$dest.bak.$(date +%Y%m%d%H%M%S)"
+      if ! sudo cp -p "$dest" "$backup"; then
+        print_error "Failed to back up $dest - left unchanged"
+        failed=1
+        continue
+      fi
+      print_warning "Existing $dest backed up to $backup"
+    fi
+    # グループは macOS が wheel、Ubuntu が root で名前が違うので番号で指定する。
+    # GNU の install -D は macOS に無いので、ディレクトリは先に作る
+    if sudo install -d -o 0 -g 0 -m 0755 "$dest_dir" "$(dirname "$dest")" \
+      && sudo install -o 0 -g 0 -m 0644 "$src" "$dest"; then
+      print_success "Copied $dest"
+      updated=1
+    else
+      print_error "Failed to copy $dest"
+      failed=1
+    fi
+  done
+  # 新旧のルールが同じ場合だけ旧名を探索対象外に退避する。独自の変更は残す。
+  local legacy=$dest_dir/rules/dotfiles.rules
+  if [[ -f $legacy ]] && cmp -s "$SCRIPT_DIR/codex/rules/command-policy.rules" "$dest_dir/rules/command-policy.rules"; then
+    if ! cmp -s "$legacy" "$dest_dir/rules/command-policy.rules"; then
+      print_warning "Review $legacy manually: it differs from command-policy.rules"
+    elif sudo mv "$legacy" "$legacy.bak.$(date +%Y%m%d%H%M%S)"; then
+      updated=1
+    else
+      print_error "Failed to retire $legacy"
+      failed=1
+    fi
+  fi
+  # 対話画面の codex がつなぐ常駐プロセスは、起動した時点の設定を使い続ける。
+  # 作業中の codex を止めないよう、再起動はせず案内だけする
+  if (( updated )); then
+    print_info "If Codex is already running, finish your work and restart its background server to apply the changes:"
+    print_info "  codex app-server daemon restart"
+  fi
+  # 1つでも配置できなければ失敗を返す（sync-agent-config の終了コードになる）
+  return $failed
 }

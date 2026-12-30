@@ -1,10 +1,8 @@
 #!/bin/bash
 
-# ~/.claude/statusline.sh はこのファイルへのシンボリックリンクのため、
-# BASH_SOURCE をそのまま使うとリンク先ではなくリンク自体のパスになる。
-# RunCat Neo向けメトリクスJSONの出力先を本リポジトリ内に固定するため実体パスを解決する
-SCRIPT_DIR="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")" && pwd)"
-RUNCAT_JSON="$SCRIPT_DIR/runcat-metrics.json"
+# RunCat Neo向けメトリクスJSONの出力先。生成物なのでリポジトリの外に置く
+# （Codex側の ~/.codex/runcat-metrics.json と同じ考え方）
+RUNCAT_JSON="$HOME/.claude/runcat-metrics.json"
 
 # Claude Code から stdin 経由で渡される JSON を読み込む
 input=$(cat)

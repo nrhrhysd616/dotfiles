@@ -1,0 +1,53 @@
+# Codex の全端末共通の設定。/etc/codex/config.toml へコピーで配置する（init-common.zsh の setup_codex_config）。
+# ~/.codex/config.toml は Codex 自身が端末固有の値を書き込むため管理しない。同じキーはそちらが優先される。
+# 各キーの意図は codex/README.md を参照。
+
+project_doc_fallback_filenames = ["CLAUDE.md"]
+
+default_permissions = "restricted-workspace"
+
+[tui]
+status_line = [
+  "model-with-reasoning",
+  "project-name",
+  "git-branch",
+  "context-used",
+  "five-hour-limit",
+  "weekly-limit",
+]
+
+[features]
+omit_skill_descriptions = false
+# 下の network.enabled が true のままプロキシを切ると、接続先の制限が効かなくなる。
+network_proxy = true
+
+# claude-code/settings.json の deny の Read(...) に対応する。片方を変えたらもう片方も見直す
+[permissions.restricted-workspace]
+description = "Workspace write with restricted file and network access"
+extends = ":workspace"
+
+[permissions.restricted-workspace.network]
+enabled = true
+
+[permissions.restricted-workspace.network.domains]
+"github.com" = "allow"
+"api.github.com" = "allow"
+
+# Linux では `**` に一致するファイルを探す深さの上限が無いと、起動のたびに警告が並ぶ。
+# これより深い階層の秘密ファイルは読めてしまうので、小さくしない
+[permissions.restricted-workspace.filesystem]
+glob_scan_max_depth = 20
+
+[permissions.restricted-workspace.filesystem.":workspace_roots"]
+"**/*.env" = "deny"
+"**/.env.local" = "deny"
+"**/.env.*.local" = "deny"
+"**/.env.development" = "deny"
+"**/.env.production" = "deny"
+"**/.env.staging" = "deny"
+"**/.env.test" = "deny"
+"**/*.pem" = "deny"
+"**/id_rsa*" = "deny"
+"**/id_ed25519*" = "deny"
+"**/id_git_sign" = "deny"
+"secrets" = "deny"

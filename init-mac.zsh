@@ -181,6 +181,7 @@ link_config $SCRIPT_DIR/zed/keymap.json $HOME/.config/zed/keymap.json
 # Agent shared configuration (Claude Code / Codex)
 setup_agent_config
 setup_claude_code_config
+setup_codex_config
 
 # Custom commands
 # $HOME/.local/bin is already on $PATH via zsh/.zshrc
@@ -188,6 +189,7 @@ print_section "Custom Commands"
 mkdir -p $HOME/.local/bin
 link_config $SCRIPT_DIR/bin/copy $HOME/.local/bin/copy
 link_config $SCRIPT_DIR/bin/csctl $HOME/.local/bin/csctl
+link_config $SCRIPT_DIR/bin/sync-agent-config $HOME/.local/bin/sync-agent-config
 # mac-ssh-keygen is referenced by gpg.ssh.program with an absolute path,
 # so it has to be linked before gen-mac-git-signkey runs below
 link_config $SCRIPT_DIR/bin/mac-ssh-keygen $HOME/.local/bin/mac-ssh-keygen

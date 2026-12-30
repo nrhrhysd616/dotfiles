@@ -343,6 +343,7 @@ print_success "git uses gh for HTTPS authentication to github.com"
 
 setup_agent_config
 setup_claude_code_config
+setup_codex_config
 
 # Claude Codeのリモートコントロール（任意）
 # ~/.claude/settings.jsonはmacOSと共有しているため、この端末だけで有効にする設定は
@@ -378,6 +379,7 @@ fi
 # $HOME/.local/bin is already on $PATH via zsh/.zshrc
 print_section "Custom Commands"
 link_config $SCRIPT_DIR/bin/gen-linux-git-signkey $HOME/.local/bin/gen-linux-git-signkey
+link_config $SCRIPT_DIR/bin/sync-agent-config $HOME/.local/bin/sync-agent-config
 # リンクを張るだけで、定期実行は有効にしない。ghのトークンとClaude Codeのログインが
 # 済んでから、手で`linux-issue-runner install`を実行する（docs/ubuntu.md「linux-issue-runnerの使い方」）
 link_config $SCRIPT_DIR/bin/linux-issue-runner $HOME/.local/bin/linux-issue-runner

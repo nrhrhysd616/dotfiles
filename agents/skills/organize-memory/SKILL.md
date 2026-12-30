@@ -9,6 +9,12 @@ description: Auto memory(MEMORY.mdおよびトピックファイル)を精査し
 恒久的な置き場（Step 4 の表）への昇格をユーザーに提案する。CLAUDE.mdへの編集は、
 ユーザーの明示的な承認を得た後にのみ行う。
 
+**対象はClaude Codeのauto memoryだけ。** Codexから起動された場合も、精査するのは
+`~/.claude/projects/`のファイルで、Codex自身のメモリ(`~/.codex/`配下)は扱わない。
+Codexには`/memory`が無いので、Step 1で場所を特定できないときは、Claude Codeで
+`/memory`を実行してもらうか、フォルダのパスを直接教えてもらう。
+`~/.claude/`はサンドボックスの書き込み範囲の外なので、Step 5の編集には承認が要る。
+
 ## Step 1: auto memoryディレクトリを特定する
 
 Auto memoryは`~/.claude/projects/<project>/memory/`配下に存在する。

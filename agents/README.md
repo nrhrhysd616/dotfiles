@@ -1,7 +1,7 @@
 # agents/ — エージェント共通のルール・ナレッジ・スキル
 
 Claude Code と Codex の両方から使う共有資産を置く。エージェント固有の設定は
-`claude-code/`（`CLAUDE.md`・`settings.json`・`statusline.sh`）側に分けている。
+`claude-code/` と `codex/` に分けている。
 
 ## 3つの機構
 
@@ -9,9 +9,9 @@ Claude Code と Codex の両方から使う共有資産を置く。エージェ�
 
 | 機構 | 何を置くか | Claude Code | Codex |
 | --- | --- | --- | --- |
-| `rules/` | 短い恒久的な行動ルール | 毎セッション全文ロード | `AGENTS.md` の指示で Read |
-| `knowledge/` | 参照用の長いナレッジ | **索引だけ**ロード、本文は Read | 同左 |
-| `skills/` | 手順・ワークフロー | name+description のみ、本文は起動時 | 同左 |
+| `rules/` | 短い恒久的な行動ルール | 毎セッション全文ロード | 同左（`codex/hooks.json` のフックが出力する） |
+| `knowledge/` | 参照用の長いナレッジ | **索引だけ**ロード、本文は Read | 同左（索引はフックが出力する） |
+| `skills/` | 手順・ワークフロー | name+description のみ、本文は起動時 | 同左（`codex/config.toml` で説明を含めている） |
 
 `rules/` は全文が毎回コンテキストに乗る。長い解説や、たまにしか要らない知識は
 `knowledge/` へ置くこと。手順が複数ステップに及ぶものは `skills/` へ。
@@ -50,9 +50,8 @@ Claude Code と Codex の両方から使う共有資産を置く。エージェ�
 書かれていないため。claude.ai から同期されるスキルも、これで `~/.claude/skills/synced/`
 （リポジトリの外）に置かれる。
 
-新しいスキルを作ったら、その端末ではリンクを手で張り、他の端末では初期化スクリプト
-（`init-mac.zsh`・`init-ubuntu.zsh`）を再実行する。
-手順は `knowledge` スキルにある。
+新しいスキルを作ったら `sync-agent-config` を実行する。他の端末では、リポジトリを `git pull` してから
+同じコマンドを実行する。手順は `knowledge` スキルにある。
 
 `~/.claude/` 側は `~/.agents/` を経由せずリポジトリを直接指す。symlink を二段にすると
 解決されるかが公式ドキュメントで保証されていないため。

@@ -35,6 +35,3 @@ id_ed25519
 # 今はスキルごとのリンクに変えたので新たには落ちないが、移行前の端末に残る実体を誤コミットしないよう除外を残す
 agents/skills/synced/
 agents/skills/.trash/
-
-# RunCat Neo Custom Metrics（statusline.sh等が生成する実行時ファイル）
-runcat-metrics.json

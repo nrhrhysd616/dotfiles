@@ -18,10 +18,13 @@ description: 仕様書・設計書などの資料群を読み込み、レビュ�
 - `/create-tasks docs/*.md` — glob を起点に絞り込む
 - `/create-tasks docs/Phase2-Specification.md` — 単一ファイルを起点にする
 
+Codex では `/create-tasks` の代わりに `$create-tasks [起点パス]` で起動する。
+
 ## 引数
 
 - `$ARGUMENTS`: 起点となるパス・ディレクトリ・glob（任意）。省略時はリポジトリ全体を起点とする。
   いずれの場合も最終的に読み込むファイルは Phase 1 の対話で確定する。
+  Codex は `$ARGUMENTS` を置き換えないので、依頼文でスキル名と一緒に書かれたパスを起点とみなす。
 
 ## 開始前の確認
 
