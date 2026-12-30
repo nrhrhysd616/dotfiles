@@ -18,11 +18,20 @@ status_line = [
 
 [features]
 omit_skill_descriptions = false
+# 下の network.enabled が true のままプロキシを切ると、接続先の制限が効かなくなる。
+network_proxy = true
 
 # claude-code/settings.json の deny の Read(...) に対応する。片方を変えたらもう片方も見直す
 [permissions.restricted-workspace]
-description = "Workspace write, with secrets unreadable"
+description = "Workspace write with restricted file and network access"
 extends = ":workspace"
+
+[permissions.restricted-workspace.network]
+enabled = true
+
+[permissions.restricted-workspace.network.domains]
+"github.com" = "allow"
+"api.github.com" = "allow"
 
 # Linux では `**` に一致するファイルを探す深さの上限が無いと、起動のたびに警告が並ぶ。
 # これより深い階層の秘密ファイルは読めてしまうので、小さくしない

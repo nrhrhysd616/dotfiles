@@ -36,7 +36,20 @@ macOS では 2026-12-30 に同じバージョンで、ルールと索引・`CLAU
 | `project_doc_fallback_filenames` | `AGENTS.md` の無いディレクトリでは `CLAUDE.md` を読む。`@path` の import は展開されない |
 | `features.omit_skill_descriptions` | `false` でスキルの説明を最初の一覧に含める。0.176.0 から既定では名前と場所だけになり、説明の一致で起動しなくなったため |
 | `tui.status_line` | モデルと推論レベル、プロジェクト名、Gitブランチ、コンテキスト使用率、5時間・週間の利用枠を順に表示する。対話画面の `/statusline` で保存すると端末側の設定が優先される |
-| `default_permissions` / `permissions.restricted-workspace` | 組み込みの `:workspace` に、秘密ファイルの読み取り拒否を足したプロファイル（下の節） |
+| `default_permissions` / `permissions.restricted-workspace` | 全プロジェクトの既定。組み込みの `:workspace` に秘密ファイルの読み取り拒否と通信先の制限を加える |
+| `features.network_proxy` | Codex 内蔵プロキシで下記のドメイン制限を適用する |
+
+### コマンドの通信先
+
+読み取り拒否を維持すると、Codex CLI 0.180.0 では昇格後も通信制限が残る。
+Git の HTTPS 通信用に `github.com`、gh の API 通信用に `api.github.com` を許可する。
+許可はリポジトリやコマンドを問わず適用される。トークンの権限は引き続き GitHub 側で絞る。
+macOS の Git over SSH は別途動作確認が必要。
+
+接続先を増やすときは `[permissions.restricted-workspace.network.domains]` に必要なホストだけを追加する。
+**通信を止めるときは `[permissions.restricted-workspace.network]` の `enabled` を `false` にする。**
+`enabled = true` のまま `features.network_proxy` だけを無効にすると接続先が制限されない。
+端末側の上書きにも注意する（[公式の権限設定](https://developers.openai.com/codex/permissions/)）。
 
 ### 秘密ファイルの読み取り拒否
 
