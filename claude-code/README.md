@@ -6,7 +6,7 @@ Claude Code 固有のユーザー設定を置く。Codex と共有するルー�
 | --- | --- | --- |
 | `settings.json` | `~/.claude/settings.json`（シンボリックリンク） | ユーザースコープの設定。全プロジェクトに効く |
 | `CLAUDE.md` | `~/.claude/CLAUDE.md`（シンボリックリンク） | ナレッジ索引を `@import` するエントリポイント |
-| `statusline.sh` | `~/.claude/statusline.sh`（シンボリックリンク） | ステータスライン。RunCat Neo 向けに `runcat-metrics.json` も書き出す（git 管理外） |
+| `statusline.sh` | `~/.claude/statusline.sh`（シンボリックリンク） | ステータスライン。RunCat Neo 向けに `~/.claude/runcat-metrics.json` も書き出す（Custom Metrics にこのパスを指定する） |
 | `hooks/github-protection-check.zsh` | `~/.claude/hooks/github-protection-check.zsh`（シンボリックリンク） | セッション開始時に、既定ブランチが GitHub 側で保護されていなければ警告する SessionStart フック（下の「既定ブランチの保護」） |
 | `managed-settings.d/10-remote-control.json` | `/etc/claude-code/managed-settings.d/`（コピー。Ubuntu のみ、任意） | リモートコントロールの自動接続を端末単位で有効にする管理設定。`init-ubuntu.zsh` が確認のうえ配置する（`docs/ubuntu.md` の「Claude Codeのリモートコントロール」） |
 
