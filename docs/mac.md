@@ -18,15 +18,19 @@
     zsh dotfiles/init-mac.zsh
     ```
 
-    続けて`gh`にログインし、`init-mac.zsh`をもう一度実行する
+    続けて`gh`にログインする
 
     ```zsh
-    gh auth login
-    zsh dotfiles/init-mac.zsh
+    gh auth login -h github.com -p ssh --skip-ssh-key -s admin:ssh_signing_key,admin:public_key
     ```
 
-    `gh`は1回目の実行で入るので、その時点では`agent-knowledge-private`を取得できず、
-    エージェント設定の`private`層が空のまま残る。2回目の実行で取得される
+    - `-p ssh`: GitHubとはSSHで通信する。HTTPSを選ぶと、Gitの認証設定で`~/.gitconfig`
+      （このリポジトリへのリンク）が書き換わることがある
+    - `--skip-ssh-key`: SSH鍵は手順5の`gen-mac-git-signkey`が登録するので、`gh`には作らせない
+    - `-s`: 手順5の鍵の登録に必要なスコープ
+
+    この時点ではGitHubに鍵が無く`agent-knowledge-private`を取得できないため、
+    エージェント設定の`private`層は空のまま残る。手順5の最後に取得する
 
 3. iTerm2の設定を反映
 
@@ -56,6 +60,12 @@
     ```zsh
     gh auth refresh -h github.com -s admin:ssh_signing_key,admin:public_key
     gen-mac-git-signkey
+    ```
+
+    鍵を登録するとGitHubへSSHで接続できるようになるので、`agent-knowledge-private`を取得する
+
+    ```zsh
+    sync-agent-config
     ```
 
     この端末の公開鍵が`git/allowed_signers`へ追記されるので、commitしてpushする  

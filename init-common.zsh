@@ -344,7 +344,11 @@ function setup_agent_config() {
       # unreachable blocks waiting for credentials and stalls the whole setup,
       # so it must never be the thing that discovers the repository is absent.
       if gh repo view "${private_repo#github.com/}" &>/dev/null; then
-        GIT_TERMINAL_PROMPT=0 ghq get "$private_repo" ||
+        # GitHub との通信は macOS が SSH（ssh/config）、Ubuntu が HTTPS（gh の credential helper）。
+        # ghq の既定は HTTPS で、gh auth login で選んだプロトコルも見ないため、macOS では -p で SSH にする
+        local ghq_get_options=()
+        [[ $OSTYPE == darwin* ]] && ghq_get_options=(-p)
+        GIT_TERMINAL_PROMPT=0 ghq get "${ghq_get_options[@]}" "$private_repo" ||
           print_warning "Skipped private knowledge (clone failed)"
       else
         print_warning "Skipped private knowledge (no access to $private_repo)"
