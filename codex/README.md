@@ -24,7 +24,10 @@ codex app-server daemon restart
 `~/.codex/config.toml` は管理しない。Codex 自身がプロジェクトの信頼などの端末固有の値を書き込むため。
 同じキーを書くと `~/.codex/config.toml` のほうが優先されるので、端末ごとに変えたい設定はそちらに書く。
 
-以下の「実測」は 2026-12-29 に Ubuntu の Codex CLI 0.180.0 で確かめたもの。macOS では未検証。
+以下の「実測」は 2026-12-29 に Ubuntu の Codex CLI 0.180.0 で確かめたもの。
+macOS では 2026-12-30 に同じバージョンで、ルールと索引・`CLAUDE.md`・スキルの説明の読み込み、サブエージェントへの受け渡し、
+`resume` で二重にならないこと、ステータスラインと RunCat Neo の表示を確かめた。
+秘密ファイルの読み取り拒否など、それ以外の「実測」は macOS では未検証。
 
 ## config.toml
 
