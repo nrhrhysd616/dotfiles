@@ -23,6 +23,8 @@ gh api "repos/$R" --jq '{visibility, default_branch, admin: .permissions.admin,
 ```
 
 - `gh repo view` は fork だと親リポジトリを返すことがある。`git remote get-url origin` と一致するか見る
+- `nrhrhysd616/agent-knowledge-private` は `main` へ直接 push する運用なので、PR 必須と必須チェックを入れない。
+  `deletion` と `non_fast_forward` だけにする
 - `admin` が `true` でなければ ruleset を作れない。権限を持つ人に依頼するよう伝えて終える
 
 ## Step 2: 現状を調べる

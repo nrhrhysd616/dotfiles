@@ -10,6 +10,7 @@
 #
 # 守られていなければ、ユーザーへ systemMessage で警告し、Claude へ additionalContext で申し送る。
 # GitHub 以外の remote、git リポジトリ外、gh が無い環境では何も出力しない。
+# main へ直接 push する運用のリポジトリ（direct_push_repos）も対象外。
 
 emulate -L zsh
 
@@ -22,6 +23,10 @@ url=$(git remote get-url origin 2>/dev/null) || exit 0
 # git@github.com:owner/repo.git / https://github.com/owner/repo(.git) / ssh://git@github.com/owner/repo.git
 [[ $url =~ 'github\.com[:/]([^/]+)/([^/]+)$' ]] || exit 0
 repo="${match[1]}/${match[2]%.git}"
+
+# 数行の記録が多く、PR にすると手間に見合わないリポジトリ。警告すると直接 push しないよう指示してしまう
+direct_push_repos=(nrhrhysd616/agent-knowledge-private)
+(( ${direct_push_repos[(Ie)$repo]} )) && exit 0
 
 skill_hint="必要なら protect-github-branches スキルで ruleset を作れます。"
 
