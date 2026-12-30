@@ -10,6 +10,14 @@ Codex 固有の設定を置く。Claude Code と共有するルール・ナレ�
 
 配置は `init-common.zsh` の `setup_codex_config` が行う。**編集しただけでは反映されない**ので、
 変更したら `sync-agent-config` を実行する（差分があるときだけ sudo のパスワードを聞かれる）。
+
+対話画面の `codex` は裏で常駐するプロセスにつながり、そのプロセスは**起動した時点の設定を使い続ける**（実測）。
+配置し直したら、開いている `codex` の作業を終えてから次を実行し、`codex` を開き直す。`codex exec` には要らない。
+
+```sh
+codex app-server daemon restart
+```
+
 配置先に内容の違うファイルがあれば、`<ファイル名>.bak.<日時>` に残してから置き換える。
 
 `~/.codex/config.toml` は管理しない。Codex 自身がプロジェクトの信頼などの端末固有の値を書き込むため。

@@ -403,7 +403,7 @@ function setup_codex_config() {
   print_section "Codex Machine-wide Configuration"
   local dest_dir=/etc/codex
   local file src dest backup
-  local failed=0
+  local failed=0 updated=0
   for file in config.toml hooks.json rules/dotfiles.rules; do
     src=$SCRIPT_DIR/codex/$file
     dest=$dest_dir/$file
@@ -426,11 +426,18 @@ function setup_codex_config() {
     if sudo install -d -o 0 -g 0 -m 0755 "$dest_dir" "$(dirname "$dest")" \
       && sudo install -o 0 -g 0 -m 0644 "$src" "$dest"; then
       print_success "Copied $dest"
+      updated=1
     else
       print_error "Failed to copy $dest"
       failed=1
     fi
   done
+  # 対話画面の codex がつなぐ常駐プロセスは、起動した時点の設定を使い続ける。
+  # 作業中の codex を止めないよう、再起動はせず案内だけする
+  if (( updated )); then
+    print_info "If Codex is already running, finish your work and restart its background server to apply the changes:"
+    print_info "  codex app-server daemon restart"
+  fi
   # 1つでも配置できなければ失敗を返す（sync-agent-config の終了コードになる）
   return $failed
 }
