@@ -88,6 +88,7 @@ Codex からも `codex/hooks.json` で同じスクリプトを呼んでいる。
 - 保護されていなければ、ユーザーへ `systemMessage` で警告し（見落とさないよう ANSI の色コードで太字・赤にしている。
   色が効くことはドキュメントに無く、実測で確かめた挙動）、Claude へ `additionalContext` で
   「既定ブランチへ直接 push しない」と申し送る。ruleset は `protect-github-branches` スキルで作れる
+- `agent-knowledge-private` は `main` へ直接 push する運用なので、確認の対象から外している（`direct_push_repos`）
 - GitHub 以外の remote、git リポジトリ外、`gh` の無い環境では何も出さない。API が失敗したときは
   「確認できなかった」と警告する
 - **以前の方式と、やめた理由:** 以前は PreToolUse フック（`git-push-guard.zsh`）が push のたびにコマンドを解析し、

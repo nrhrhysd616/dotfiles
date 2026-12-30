@@ -63,6 +63,6 @@ Claude Code と Codex の両方から使う共有資産を置く。エージェ�
 
 `knowledge` スキル（`skills/knowledge/SKILL.md`）の手順に従う。
 shared は dotfiles、private は `agent-knowledge-private` でそれぞれ commit & push が要る。
-どちらも push しないと他の端末に反映されない。
+どちらも push しないと他の端末に反映されない。shared は PR を作り、private は `main` へ直接 push する。
 
 仕様の詳細は `knowledge/agent-instruction-loading.md` を参照。
