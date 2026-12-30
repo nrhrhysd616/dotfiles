@@ -31,6 +31,7 @@ codex app-server daemon restart
 | --- | --- |
 | `project_doc_fallback_filenames` | `AGENTS.md` の無いディレクトリでは `CLAUDE.md` を読む。`@path` の import は展開されない |
 | `features.omit_skill_descriptions` | `false` でスキルの説明を最初の一覧に含める。0.176.0 から既定では名前と場所だけになり、説明の一致で起動しなくなったため |
+| `tui.status_line` | モデルと推論レベル、プロジェクト名、Gitブランチ、コンテキスト使用率、5時間・週間の利用枠を順に表示する。対話画面の `/statusline` で保存すると端末側の設定が優先される |
 | `default_permissions` / `permissions.dotfiles` | 組み込みの `:workspace` に、秘密ファイルの読み取り拒否を足したプロファイル（下の節） |
 
 ### 秘密ファイルの読み取り拒否

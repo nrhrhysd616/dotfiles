@@ -6,6 +6,16 @@ project_doc_fallback_filenames = ["CLAUDE.md"]
 
 default_permissions = "dotfiles"
 
+[tui]
+status_line = [
+  "model-with-reasoning",
+  "project-name",
+  "git-branch",
+  "context-used",
+  "five-hour-limit",
+  "weekly-limit",
+]
+
 [features]
 omit_skill_descriptions = false
 
