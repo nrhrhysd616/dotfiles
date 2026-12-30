@@ -108,20 +108,23 @@ frontmatter の `description` に「いつ起動すべきか / すべきでな�
 
 ## Step 6: コミットする
 
-層ごとに別のリポジトリなので、書いた層に応じて操作する:
+**push しないと他の端末に反映されない。** 書いた層に応じて、確認を取らずに次まで進める:
 
-| 層 | リポジトリ |
-| --- | --- |
-| shared | dotfiles |
-| private | `agent-knowledge-private` |
-| local | なし（コミット不要） |
+| 層 | リポジトリ | 進める範囲 |
+| --- | --- | --- |
+| shared | dotfiles | ブランチを切る → commit → push → PR作成。マージはユーザーが行う |
+| private | `agent-knowledge-private` | `main` へ直接 commit → push |
+| local | なし | コミット不要 |
 
-**push しないと他の端末に反映されない。** ユーザーに確認してから commit & push する。
+- 操作は `rules/shared/git.md` に従う。ただし shared のブランチ名（`yyyyMMdd/<内容>`）は確認せずに付ける
+- 自分が変更したファイルだけをコミットする。無関係な変更や、別の作業のブランチが開いているときは、
+  それを巻き込まず、`origin/main` から切った worktree で作業する
+- push が拒否されたら、強制 push や保護の変更で通そうとせず、理由を伝える
 
 ## Step 7: 報告する
 
 何をどの層のどの機構へ書いたか、パスとともに1〜2行で報告する。
-未 push のものがあればそれも伝える。
+PR を作ったらその URL を、未 push のものがあればそれも伝える。
 
 ## 注意事項
 
