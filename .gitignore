@@ -35,7 +35,3 @@ id_ed25519
 # 今はスキルごとのリンクに変えたので新たには落ちないが、移行前の端末に残る実体を誤コミットしないよう除外を残す
 agents/skills/synced/
 agents/skills/.trash/
-
-# RunCat Neo Custom Metrics。今は ~/.claude/ と ~/.codex/ に書き出すのでここには生成されないが、
-# 移行前の端末に残る claude-code/runcat-metrics.json を誤コミットしないよう除外を残す
-runcat-metrics.json
