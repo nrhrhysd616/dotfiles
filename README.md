@@ -189,7 +189,7 @@ sudoのパスワードを聞かれるのは、`/etc/codex/`の内容が変わっ
 | ルール本文 | `~/.claude/rules/**/*.md`を自動で読む | `/etc/codex/hooks.json`のフックが出力する |
 | ナレッジの索引 | `CLAUDE.md`の`@path`によるimport | 同上（Codexにimportは無い） |
 | プロジェクトの指示 | `CLAUDE.md`（無ければ`AGENTS.md`） | `AGENTS.md`（無ければ`CLAUDE.md`。`/etc/codex/config.toml`で指定） |
-| 禁止・確認するコマンド | `settings.json`の`permissions` | `/etc/codex/rules/dotfiles.rules` |
+| 禁止・確認するコマンド | `settings.json`の`permissions` | `/etc/codex/rules/command-policy.rules` |
 | 秘密ファイルの読み取り拒否 | 同上 | `/etc/codex/config.toml`の権限プロファイル |
 
 #### Codexに切り替える

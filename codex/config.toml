@@ -4,7 +4,7 @@
 
 project_doc_fallback_filenames = ["CLAUDE.md"]
 
-default_permissions = "dotfiles"
+default_permissions = "restricted-workspace"
 
 [tui]
 status_line = [
@@ -20,16 +20,16 @@ status_line = [
 omit_skill_descriptions = false
 
 # claude-code/settings.json の deny の Read(...) に対応する。片方を変えたらもう片方も見直す
-[permissions.dotfiles]
+[permissions.restricted-workspace]
 description = "Workspace write, with secrets unreadable"
 extends = ":workspace"
 
 # Linux では `**` に一致するファイルを探す深さの上限が無いと、起動のたびに警告が並ぶ。
 # これより深い階層の秘密ファイルは読めてしまうので、小さくしない
-[permissions.dotfiles.filesystem]
+[permissions.restricted-workspace.filesystem]
 glob_scan_max_depth = 20
 
-[permissions.dotfiles.filesystem.":workspace_roots"]
+[permissions.restricted-workspace.filesystem.":workspace_roots"]
 "**/*.env" = "deny"
 "**/.env.local" = "deny"
 "**/.env.*.local" = "deny"

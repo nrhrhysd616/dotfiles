@@ -404,7 +404,7 @@ function setup_codex_config() {
   local dest_dir=/etc/codex
   local file src dest backup
   local failed=0 updated=0
-  local -a files=(config.toml hooks.json rules/dotfiles.rules)
+  local -a files=(config.toml hooks.json rules/command-policy.rules)
   # RunCat Neo は macOS 専用。共通の hooks.json はスクリプトの存在を確認してから呼ぶ。
   if [[ $OSTYPE == darwin* ]]; then
     files+=(runcat-metrics.py)
@@ -437,6 +437,18 @@ function setup_codex_config() {
       failed=1
     fi
   done
+  # 新旧のルールが同じ場合だけ旧名を探索対象外に退避する。独自の変更は残す。
+  local legacy=$dest_dir/rules/dotfiles.rules
+  if [[ -f $legacy ]] && cmp -s "$SCRIPT_DIR/codex/rules/command-policy.rules" "$dest_dir/rules/command-policy.rules"; then
+    if ! cmp -s "$legacy" "$dest_dir/rules/command-policy.rules"; then
+      print_warning "Review $legacy manually: it differs from command-policy.rules"
+    elif sudo mv "$legacy" "$legacy.bak.$(date +%Y%m%d%H%M%S)"; then
+      updated=1
+    else
+      print_error "Failed to retire $legacy"
+      failed=1
+    fi
+  fi
   # 対話画面の codex がつなぐ常駐プロセスは、起動した時点の設定を使い続ける。
   # 作業中の codex を止めないよう、再起動はせず案内だけする
   if (( updated )); then

@@ -86,7 +86,7 @@ Ubuntuでは次の優先順位で選ぶ（Homebrewは使わない）。
 各ディレクトリの中身は`ls`と各`README.md`で分かる。ここにはファイルを見ても分からないことだけを書く。
 
 - `aws/`・`sshd/`・`claude-code/managed-settings.d/`・`codex/`はsymlinkではなくコピーで配置する（`aws/`はアカウント固有の値を含むため）
-- `claude-code/settings.json`の`deny`・`ask`は`codex/config.toml`・`codex/rules/dotfiles.rules`と対応する。片方を変えたらもう片方も見直す
+- `claude-code/settings.json`の`deny`・`ask`は`codex/config.toml`・`codex/rules/command-policy.rules`と対応する。片方を変えたらもう片方も見直す
 - `claude-code/settings.json`は両OSで共有する。特定の端末だけで効かせる設定は`claude-code/managed-settings.d/`に置く
 - `sshd/sshd_config`はmacOS用、`sshd/ubuntu/`はUbuntu用のドロップイン。
   `ssh/config`はmacOS専用（Ubuntuは GitHub と SSH で通信しないため、対応するファイルを置かない）

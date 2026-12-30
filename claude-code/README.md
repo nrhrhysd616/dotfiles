@@ -61,7 +61,7 @@ auto mode でも deny は必ず拒否され、ask は必ず確認が出る（分
 `git push` と `gh pr create` は以前 `ask` に入れていたが、作業ブランチへの push と PR 作成で毎回止まるため
 `allow` へ移した。main への直 push は GitHub 側の保護で拒否させる（下の「既定ブランチの保護」）。
 
-`deny` と `ask` は Codex 側にも対応する設定がある（`codex/config.toml`・`codex/rules/dotfiles.rules`）。
+`deny` と `ask` は Codex 側にも対応する設定がある（`codex/config.toml`・`codex/rules/command-policy.rules`）。
 片方を変えたらもう片方も見直す。
 
 書き方の注意（詳細はナレッジ `agents/knowledge/claude-code-permissions.md`）:

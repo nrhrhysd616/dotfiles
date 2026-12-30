@@ -7,7 +7,7 @@ Codex 固有の設定を置く。Claude Code と共有するルール・ナレ�
 | `config.toml` | `/etc/codex/config.toml` | 指示ファイル・スキル一覧・ステータスライン・権限プロファイルの設定 |
 | `hooks.json` | `/etc/codex/hooks.json` | ルールと索引の読み込み、既定ブランチの保護の確認、RunCat Neo の更新 |
 | `runcat-metrics.py` | `/etc/codex/runcat-metrics.py` | macOS 専用。RunCat Neo 用の JSON を生成する |
-| `rules/dotfiles.rules` | `/etc/codex/rules/dotfiles.rules` | コマンドの禁止・確認 |
+| `rules/command-policy.rules` | `/etc/codex/rules/command-policy.rules` | コマンドの禁止・確認 |
 
 配置は `init-common.zsh` の `setup_codex_config` が行う。**編集しただけでは反映されない**ので、
 変更したら `sync-agent-config` を実行する（差分があるときだけ sudo のパスワードを聞かれる）。
@@ -36,7 +36,7 @@ macOS では 2026-12-30 に同じバージョンで、ルールと索引・`CLAU
 | `project_doc_fallback_filenames` | `AGENTS.md` の無いディレクトリでは `CLAUDE.md` を読む。`@path` の import は展開されない |
 | `features.omit_skill_descriptions` | `false` でスキルの説明を最初の一覧に含める。0.176.0 から既定では名前と場所だけになり、説明の一致で起動しなくなったため |
 | `tui.status_line` | モデルと推論レベル、プロジェクト名、Gitブランチ、コンテキスト使用率、5時間・週間の利用枠を順に表示する。対話画面の `/statusline` で保存すると端末側の設定が優先される |
-| `default_permissions` / `permissions.dotfiles` | 組み込みの `:workspace` に、秘密ファイルの読み取り拒否を足したプロファイル（下の節） |
+| `default_permissions` / `permissions.restricted-workspace` | 組み込みの `:workspace` に、秘密ファイルの読み取り拒否を足したプロファイル（下の節） |
 
 ### 秘密ファイルの読み取り拒否
 
@@ -80,7 +80,10 @@ Claude Code の JSON とは別ファイルなので、両方を登録できる�
 ログ形式は[フックの安定した仕様に含まれない](https://developers.openai.com/codex/hooks/)ため、
 更新が止まったら `turn_context` と `token_count` の形式を確認する。
 
-## rules/dotfiles.rules
+## rules/command-policy.rules
+
+旧名の `dotfiles.rules` は、新しいルールと内容が一致するときだけ同期時にバックアップへ移す。
+内容が異なる場合は両方が有効なまま残るので、警告が出たら差分を確認する。
 
 `claude-code/settings.json` の `deny`（`forbidden`）と `ask`（`prompt`）の `Bash(...)` に対応する。
 片方を変えたらもう片方も見直す。
@@ -94,5 +97,5 @@ Claude Code の JSON とは別ファイルなので、両方を登録できる�
 - 変更したら次のコマンドで確かめる（`match` / `not_match` の例も読み込み時に検証される）
 
 ```sh
-codex execpolicy check --pretty --rules codex/rules/dotfiles.rules -- git push --force
+codex execpolicy check --pretty --rules codex/rules/command-policy.rules -- git push --force
 ```
