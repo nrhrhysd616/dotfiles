@@ -399,6 +399,7 @@ function setup_codex_config() {
   print_section "Codex Machine-wide Configuration"
   local dest_dir=/etc/codex
   local file src dest backup
+  local failed=0
   for file in config.toml hooks.json rules/dotfiles.rules; do
     src=$SCRIPT_DIR/codex/$file
     dest=$dest_dir/$file
@@ -411,6 +412,7 @@ function setup_codex_config() {
       backup="$dest.bak.$(date +%Y%m%d%H%M%S)"
       if ! sudo cp -p "$dest" "$backup"; then
         print_error "Failed to back up $dest - left unchanged"
+        failed=1
         continue
       fi
       print_warning "Existing $dest backed up to $backup"
@@ -422,6 +424,9 @@ function setup_codex_config() {
       print_success "Copied $dest"
     else
       print_error "Failed to copy $dest"
+      failed=1
     fi
   done
+  # 1つでも配置できなければ失敗を返す（sync-agent-config の終了コードになる）
+  return $failed
 }
