@@ -1042,11 +1042,12 @@ cmd_status() {
   systemctl --user list-timers linux-issue-runner.timer --no-pager 2>/dev/null || echo "(タイマーは未登録です)"
   echo
   echo "== 実行中かどうか =="
-  if systemctl --user is-active --quiet linux-issue-runner.service 2>/dev/null; then
-    echo "実行中です"
-  else
-    echo "待機中です"
-  fi
+  # Type=oneshot のサービスは、処理中の ActiveState が active ではなく activating になる。
+  # is-active は activating で 0 以外を返すため、終了コードではなく値で判定する
+  case "$(systemctl --user show --property=ActiveState --value linux-issue-runner.service 2>/dev/null)" in
+    active | activating) echo "実行中です" ;;
+    *) echo "待機中です" ;;
+  esac
   echo
   echo "== GitHub 操作の名義 =="
   if [[ -z "$APP_CLIENT_ID" ]]; then
