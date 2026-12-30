@@ -85,7 +85,7 @@ PROMPT="$p_remote$p_current $p_history$p_endmark"
 
 
 # dotfilesとagent-knowledge-privateがorigin/mainより遅れていたら、更新のコマンドを案内する
-# 起動を待たせないよう、手元にあるorigin/mainとだけ比べる。fetchは1時間に1回まで裏で行い、
+# 起動を待たせないよう、手元にあるorigin/mainとだけ比べる。fetchは5分に1回まで裏で行い、
 # その結果は次にzshを開いたときの表示に反映される。更新そのものは自動では行わない
 function _notify_dotfiles_update() {
   local dotfiles=${${:-$HOME/.zshrc}:A:h:h}
@@ -98,8 +98,8 @@ function _notify_dotfiles_update() {
       print -P "%F{yellow}⚠ ${repo:t} が origin/main より $behind コミット遅れています%f"
       steps+=("git -C ${(D)repo} back main")
     fi
-    # mh-1: 更新から1時間以内のファイルだけに一致する。N: 一致しなければ空
-    recent=($repo/.git/FETCH_HEAD(Nmh-1))
+    # mm-5: 更新から5分以内のファイルだけに一致する。N: 一致しなければ空
+    recent=($repo/.git/FETCH_HEAD(Nmm-5))
     if (( ! $#recent )); then
       # 裏で動くので、パスフレーズやホスト鍵の確認で入力待ちにさせない
       GIT_TERMINAL_PROMPT=0 GIT_SSH_COMMAND='SSH_ASKPASS_REQUIRE=never ssh -o BatchMode=yes' \
