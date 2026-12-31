@@ -23,6 +23,16 @@ function historyexec() {
 # fetch gitignore
 function gitignore() { curl -sLw n https://www.toptal.com/developers/gitignore/api/$@ ;}
 
+# claudeに「org/repository/u00」の形のセッション名を付けて起動する（claude-code/README.mdの「セッション名」）
+function claude() {
+  local launcher=~/.claude/hooks/session-name.zsh
+  if [[ -x $launcher ]]; then
+    $launcher --launch "$@"
+  else
+    command claude "$@"
+  fi
+}
+
 # 補完機能の初期化（git・ghなどのタブ補完に必要）
 autoload -Uz compinit && compinit
 
