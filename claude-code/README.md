@@ -8,6 +8,7 @@ Claude Code 固有のユーザー設定を置く。Codex と共有するルー�
 | `CLAUDE.md` | `~/.claude/CLAUDE.md`（シンボリックリンク） | ナレッジ索引を `@import` するエントリポイント |
 | `statusline.sh` | `~/.claude/statusline.sh`（シンボリックリンク） | ステータスライン。RunCat Neo 向けに `~/.claude/runcat-metrics.json` も書き出す（Custom Metrics にこのパスを指定する） |
 | `hooks/github-protection-check.zsh` | `~/.claude/hooks/github-protection-check.zsh`（シンボリックリンク） | セッション開始時に、既定ブランチが GitHub 側で保護されていなければ警告する SessionStart フック（下の「既定ブランチの保護」） |
+| `hooks/session-name.zsh` | `~/.claude/hooks/session-name.zsh`（シンボリックリンク） | セッションに `org/repository/u00` の形の名前を付ける SessionStart フック。`.zshrc` の `claude` 関数からも呼ぶ（下の「セッション名」） |
 | `managed-settings.d/10-remote-control.json` | `/etc/claude-code/managed-settings.d/`（コピー。Ubuntu のみ、任意） | リモートコントロールの自動接続を端末単位で有効にする管理設定。`init-ubuntu.zsh` が確認のうえ配置する（`docs/ubuntu.md` の「Claude Codeのリモートコントロール」） |
 
 リンクは `init-mac.zsh`・`init-ubuntu.zsh`（共通部分の `init-common.zsh`）が張る。
@@ -22,7 +23,7 @@ Claude Code 自身がこのファイルを書き直すため、解説はここ�
 | --- | --- | --- |
 | `$schema` | schemastore | エディタで補完と検証を効かせる |
 | `permissions` | 下の節 | 何を無確認で通し、何を止めるか |
-| `hooks` | iTerm2 の `cc-status`、`github-protection-check.zsh` | 下の節 |
+| `hooks` | iTerm2 の `cc-status`、`github-protection-check.zsh`、`session-name.zsh` | 下の節 |
 | `statusLine` | `~/.claude/statusline.sh` | コンテキスト使用率・コストなどを表示する |
 | `enabledPlugins` | `claude-security` | セキュリティスキャン用のプラグイン |
 | `disableClaudeAiConnectors` | `true` | claude.ai アカウントのコネクタ（Google Drive・Notion など）を CLI に読み込まない。使わない MCP ツールで毎セッションのコンテキストを消費しないため。claude.ai 側には影響しない |
@@ -97,6 +98,34 @@ Codex からも `codex/hooks.json` で同じスクリプトを呼んでいる。
   保護はそちらで効かせ、Claude Code 側は設定漏れに気づくための警告にとどめた
 - 割り切り: 保護の無いリポジトリでは main への push を機械的に止めるものが無い。
   またセッションの途中で別のリポジトリへ移っても判定し直さない
+
+## セッション名（`session-name.zsh`）
+
+セッションに `org/repository/識別子+番号` の名前を付ける（Ubuntu は `nrhrhysd616/dotfiles/u00`、macOS は `nrhrhysd616/dotfiles/m00`）。
+Remote Control の一覧で、どの端末のどのリポジトリのセッションかを見分けるため。
+
+- **リポジトリ名:** ghq のルートの下の `github.com/org/repository` から取る。サブフォルダや git worktree で開いても
+  元のリポジトリの名前になる。ghq の管理外では何もしない
+- **番号:** 同じ端末の同じリポジトリで、開いているセッションが使っていない一番小さい番号（`00`〜`99`）。
+  `~/.local/state/claude-session-name/` に `claude` の PID と起動時刻を記録し、そのプロセスが居なければ空きとみなす。
+  異常終了しても番号は残らず、`/clear` では番号が変わらない
+- **再開:** 元の番号に戻す。別のセッションが使っていれば空いた番号にする
+- **対象外:** `claude -p`（`linux-issue-runner` など）と、`/rename` や `--name` で別の名前を付けたセッション
+
+名前を付ける経路は2つある。対話セッションの Remote Control では、フックが返す `sessionTitle` が最初の発言まで一覧に出ず、
+それまで `ホスト名-単語-単語` のままになるため（ドキュメントに記載は無く、2026-12-31 に v2.1.358 で実測）。
+
+| 起動のしかた | 名前を付けるもの | Remote Control の一覧に出る時点 |
+| --- | --- | --- |
+| 端末で `claude`（引数なしかオプションだけ） | `.zshrc` の `claude` 関数が `--name` を付ける | 接続した直後 |
+| `claude "プロンプト"`、zsh を通さない起動 | SessionStart フック | 最初の発言のあと |
+| `claude remote-control`（サーバーモード） | SessionStart フック | 開始した直後 |
+| `--resume`・`--continue` | SessionStart フック | 番号が変わらなければ元の名前のまま |
+
+- 再開で番号が変わったとき、端末の表示は変わるが Remote Control の一覧は元の名前のまま残る。
+  フックが案内する `/rename <新しい名前>` を実行すると、一覧にも反映される
+- 名前を明示するので、会話の内容に合わせた自動の名前は付かなくなる
+- 別の名前にしたいときは `claude --name <名前>` で起動するか、`/rename` で変える
 
 ## hooks（iTerm2 連携）
 

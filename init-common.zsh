@@ -387,6 +387,7 @@ function setup_claude_code_config() {
   link_config $SCRIPT_DIR/claude-code/statusline.sh $HOME/.claude/statusline.sh
   mkdir -p $HOME/.claude/hooks
   link_config $SCRIPT_DIR/claude-code/hooks/github-protection-check.zsh $HOME/.claude/hooks/github-protection-check.zsh
+  link_config $SCRIPT_DIR/claude-code/hooks/session-name.zsh $HOME/.claude/hooks/session-name.zsh
   # Replaced by github-protection-check.zsh. Remove the link left by older setups
   if [ -L $HOME/.claude/hooks/git-push-guard.zsh ]; then
     rm $HOME/.claude/hooks/git-push-guard.zsh

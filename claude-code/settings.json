@@ -118,6 +118,16 @@
             "timeout": 15
           }
         ]
+      },
+      {
+        "matcher": "startup|resume|fork",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "[ -x ~/.claude/hooks/session-name.zsh ] && ~/.claude/hooks/session-name.zsh || true",
+            "timeout": 10
+          }
+        ]
       }
     ],
     "Stop": [
